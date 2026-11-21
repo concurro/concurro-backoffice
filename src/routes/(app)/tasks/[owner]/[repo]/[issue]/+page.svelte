@@ -82,7 +82,8 @@
 {:else}
 	{@const turns = `${taskHref(task)}/turns`}
 	{#if data.resource.error}<ErrorState error={data.resource.error} retry={data.resource.refresh} />{/if}
-	<PageHeader title={task.title}>
+    {#if task.historical}<Alert tone="note" title="Historical task evidence">Snapshot collected {task.historical.observedAt} from {task.historical.deployment}. This task is not active in the current controller.</Alert>{/if}
+    <PageHeader title={task.title}>
 		{#snippet eyebrow()}
 			<a class="mono" href={targetHref(task)}>{task.owner}/{task.repo}</a>
 			<span class="mono">#{task.issue}</span>
@@ -114,6 +115,7 @@
 	<SavedData resource={data.resource} label="issue" />
 	<StageStepper {task} selected={phase} onselect={select} />
 
+	{#if !task.historical}
 	<Alert tone={task.alert.tone} title={task.alert.title}>
 		<Inline text={task.alert.body} />
 		{#if task.question}<blockquote>{task.question}</blockquote>{/if}
@@ -121,6 +123,7 @@
 			{#if taskStage(task) === 'awaiting_credentials'}<Button size="sm" href={withBase('/me/credentials')}>Fix credentials</Button>{:else if taskStage(task) === 'budget_exhausted'}<span>A writer must review the budget before Retry; replacing credentials does not reset it.</span>{/if}
 		{/snippet}
 	</Alert>
+	{/if}
 
 	<div class="grid">
 		<div class="col" role="region" aria-label="{steps[phase].label} details">
@@ -151,7 +154,7 @@
 					<Meter label="Plan revisions" {...task.budgets.planRevisions} />
 				</div>
 			</Panel>
-			<ProviderSponsorship issue={task} target={data.resource.value?.target} refresh={data.resource.refresh} projection={task.sponsorships} writer={data.resource.value?.issueWriter ?? false} />
+			{#if !task.historical}<ProviderSponsorship issue={task} target={data.resource.value?.target} refresh={data.resource.refresh} projection={task.sponsorships} writer={data.resource.value?.issueWriter ?? false} />{/if}
 			<Panel title="Timeline" meta={timelineTask ? String(timelineTask.timeline.length) : undefined} id="timeline">
 				{#if timelineData?.error}<ErrorState error={timelineData.error} retry={timelineData.refresh} />{/if}
 				{#if timelineTask}
@@ -162,7 +165,7 @@
 	</div>
 
 	{#if data.resource.value?.target.writer}
-		<CommandBar task={{ ...task, plans: phaseTask?.plans ?? task.plans }} />
+		{#if !task.historical && data.resource.value?.issueWriter}<CommandBar task={{ ...task, plans: phaseTask?.plans ?? task.plans }} />{/if}
 	{/if}
 {/if}
 

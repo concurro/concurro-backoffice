@@ -1,4 +1,4 @@
-import type { Mode, ModelProfile, RosterEntry } from '#lib/types.ts';
+import type { Mode, ModelProfile, RosterEntry, ReadFreshness, TaskView, ReviewView, Report } from '#lib/types.ts';
 import { base } from '#lib/paths.ts';
 import { MOCK } from './mode.ts';
 import { tasks as mockTasks } from '#lib/mock/tasks.ts';
@@ -20,6 +20,7 @@ export interface ReadTask {
 	author?: string | null;
 	updated_at?: string | null;
 	plan_id?: string | null;
+	consent?: { entity: string; body: Record<string, unknown> }[];
 	reason: string | null;
 	mode: string;
 	pull_request: string | null;
@@ -70,8 +71,22 @@ export interface ReadIndexRow {
 
 /** One page of a target's issue, PR or run list. */
 export interface ReadIndexPage {
+    cache?: ReadFreshness;
 	rows: ReadIndexRow[];
 	next_cursor: string | null;
+}
+
+/** A verified legacy projector output, retained separately from live tasks. */
+export interface ReadHistorical {
+    deployment: string;
+    observed_at: string;
+    record: {
+        kind: 'contribution' | 'review'; repository: string; number: number;
+        view: TaskView | ReviewView;
+        provenance: Record<string, unknown>;
+        reports: Record<string, { report: Report }>;
+        usage?: { status: 'available' | 'unavailable'; charged_calls: import('#lib/types.ts').ChargedCalls[] };
+    };
 }
 
 /** One original archive line, preserved with its source location. */

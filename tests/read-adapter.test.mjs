@@ -11,7 +11,7 @@ const javascript = ts.transpileModule(source, {
 const output = new URL('../.svelte-kit/read-adapter-test.mjs', import.meta.url);
 await mkdir(new URL('../.svelte-kit/', import.meta.url), { recursive: true });
 await writeFile(output, javascript);
-const { issueFromIndex, pullFromIndex, sponsorshipFromRead, turnsFromRead, runsFromRead, targetFromRead, targetConfigurationFromRead } = await import(output.href);
+const { reviewFromRead, taskFromRead, enrichTask, historicalView, ciFromRead, activityFromRead, sponsorshipsFromRead, issueFromIndex, pullFromIndex, sponsorshipFromRead, turnsFromRead, runsFromRead, targetFromRead, targetConfigurationFromRead } = await import(output.href);
 
 const prompt = {
 	instructions: { shared: 'Follow the plan', role: 'review' },
@@ -191,4 +191,175 @@ test('unrelated PR branches cannot borrow an issue workflow stage', () => {
         assert.equal(pull.issue, undefined);
         assert.equal(pull.workflowStage, undefined);
     }
+});
+
+
+test('PR checks and counts preserve former Python rollup semantics and old index rows', () => {
+    for (const [checks, expected] of [[null, 'unknown'], [[], 'none'], [[{ status: 'completed', conclusion: 'skipped' }, { status: 'completed', conclusion: 'success' }], 'passing'], [[{ status: 'completed', conclusion: 'failure' }], 'failing'], [[{ status: 'in_progress' }, { status: 'completed', conclusion: 'failure' }], 'pending']]) {
+        assert.equal(ciFromRead(checks), expected);
+    }
+    const pull = pullFromIndex({ item_id: '44', source_at: '', document: { number: 44, open: true,
+        ref: 'concurro/issue-26-aabb', sha: 'a'.repeat(40), additions: 1300, deletions: 92,
+        runs: [{ status: 'completed', conclusion: 'skipped' }, { status: 'completed', conclusion: 'success' }] } });
+    assert.equal(pull.state, 'open');
+    assert.equal(pull.headSha, 'a'.repeat(40));
+    assert.equal(pull.ci, 'passing');
+    assert.deepEqual([pull.additions, pull.deletions], [1300, 92]);
+});
+
+test('live task detail retains approvals, readable plan, paused stage, review phases and completion', () => {
+    const source = { id: 'live-task', repository: 'acme/issues', issue_number: 26, stage: 'blocked', mode: 'manual', reason: 'Paused', revision: 5 };
+    const snapshot = { plan: { id: 'plan-a', body: { summary: 'Plan summary', steps: ['Do the work'], files: [{ path: 'reader.rs' }], tests: ['Replay'] } },
+        enrollment: { source_at: '2026-11-20T10:00:00Z' }, budgets: { model_calls: { used: 5, max: 48 } } };
+    const task = taskFromRead(source, { records: [{ entity: 'contribution_task', body: { snapshot } }], history: {
+        state: { retry_stage: 'Review', requirements: { body: 'Issue requirements' } },
+        approvals: [{ plan_id: 'plan-a' }],
+        design: [1, 2].map((phase) => ({ generation: 1, phase, plan_id: 'plan-a', seats: [] })),
+        terminal_pr: { merged: true, merge_commit_sha: 'merge-sha', gates_verified: true, recorded_at: '2026-11-21T10:00:00Z' }
+    } });
+    assert.equal(task.atStage, 'review');
+    assert.equal(task.body, 'Issue requirements');
+    assert.equal(task.approvedPlanId, 'plan-a');
+    assert.match(task.plans[0].body, /### Steps\n- Do the work/);
+    assert.match(task.plans[0].body, /reader.rs/);
+    assert.deepEqual(task.designReview.map((batch) => batch.phase), [1, 2]);
+    assert.equal(task.budgets.modelCalls.used, 5);
+    assert.equal(task.enrolledAt, snapshot.enrollment.source_at);
+    assert.equal(task.completion.mergeSha, 'merge-sha');
+    assert.equal(task.completion.observedStage, undefined);
+});
+
+test('index enrichment fills current task metadata without changing its workflow stage', () => {
+    const task = taskFromRead({ id: 'task', repository: 'acme/issues', issue_number: 26, stage: 'gates', mode: 'manual', reason: null, revision: 2 });
+    const issue = issueFromIndex({ item_id: '26', source_at: '', document: { title: 'Real title', user: { login: 'author' }, body: 'Requirements', labels: ['concurro:stage:gates'], state: 'open' } }, 'acme/issues');
+    const pull = pullFromIndex({ item_id: '44', source_at: '', document: { state: 'open', draft: false, head: { ref: 'concurro/issue-26-aabb', sha: 'a'.repeat(40) }, additions: 1300, deletions: 92, check_runs: [{ status: 'completed', conclusion: 'success' }] } }, [issue]);
+    const enriched = enrichTask(task, [issue], [pull]);
+    assert.equal(enriched.stage, 'gates');
+    assert.equal(enriched.title, 'Real title');
+    assert.equal(enriched.body, 'Requirements');
+    assert.equal(enriched.pr.ci, 'passing');
+    assert.equal(enriched.pr.additions, 1300);
+});
+
+test('actual legacy projector fixture preserves historical phase evidence and report links', async () => {
+    const manifest = JSON.parse(await readFile(new URL('./fixtures/historical_display.json', import.meta.url)));
+    for (const record of manifest.views) {
+        const view = historicalView({ deployment: manifest.deployment, observed_at: manifest.observed_at, record });
+        assert.deepEqual(view.task.historical.provenance, record.provenance);
+        assert.equal(view.issueWriter, false);
+        assert.equal(view.task.historical.observedAt, manifest.observed_at);
+        const { historical, sponsorships, ...task } = view.task;
+        assert.deepEqual(sponsorships.charged_calls, record.usage?.charged_calls ?? []);
+        assert.deepEqual(sponsorships.slots, {});
+        assert.deepEqual(task, record.view.task);
+        if (record.kind === 'contribution') assert.match(view.task.plans[0].body, /Read saved evidence/);
+        else for (const summary of view.task.reports) assert.equal(record.reports[summary.id].report.id, summary.id);
+    }
+});
+
+test('run list preserves timestamp duration and exact recorded task association', () => {
+    const [run] = runsFromRead([{ item_id: '123/1', source_at: '', document: { id: 123, attempt: 1, status: 'completed', conclusion: 'success',
+        created_at: '2026-11-21T09:59:00Z', run_started_at: '2026-11-21T10:00:00Z', updated_at: '2026-11-21T10:02:00Z',
+        attribution: { repository: 'acme/issues', issue: 26, turn: 3, association: 'dispatched' } } }]);
+    assert.equal(run.durationS, 120);
+    assert.deepEqual(run.task, { owner: 'acme', repo: 'issues', issue: 26 });
+    assert.equal(run.turn, 3);
+});
+
+test('own sponsorships keep consent action and actual charged debit attribution', () => {
+    const [issue] = sponsorshipsFromRead({ facts: [
+        { entity: 'consent', repository: 'acme/issues', number: 26, body: { provider: 'openai', fact: { action: 'Sponsor', actor: { id: 42 } } } },
+        { entity: 'consent_state', repository: 'acme/issues', number: 26, body: { slots: { openai: { sponsor_id: '42', status: 'active' } }, provider_funding: { openai: 'contributed' } } }
+    ], charged_calls: [{ repository: 'acme/issues', number: 26, provider: 'openai', sponsor: '42', calls: 3 }] });
+    assert.equal(issue.sponsorships.slots.openai.sponsor_id, '42');
+    assert.equal(issue.sponsorships.history[0].transition, 'sponsor');
+    assert.equal(issue.sponsorships.charged_calls[0].calls, 3);
+});
+
+test('activity uses recorded outcomes and never shows an unsettled finished turn as still running', () => {
+    const rows = activityFromRead([{ repository: 'acme/issues', issue: 26, turn: 'turn-a', stage: 'review', status: 'finished', outcome: 'succeeded', at: '2026-11-21T10:00:00Z' },
+        { repository: 'acme/issues', issue: 26, turn: 'turn-b', stage: 'plan', status: 'unknown', at: '2026-11-21T09:00:00Z' }]);
+    assert.equal(rows[0].text, 'finished the review turn');
+    assert.equal(rows[1].text, 'ended as unknown the plan turn');
+});
+
+
+test('imported Python diagnostics preserve original prompt, response, timing, provider and serving attempt', async () => {
+    const [turn] = await turnsFromRead({ records: [{ entity: 'imported_turn', body: { deployment: 'python', source_id: 'old-turn', stage: 'develop', status: 'finished',
+        serving_run: '123/2', serving_session: 'served-session', session_scope: 'implementer', requested_turn: 3,
+        source_record: { agent: JSON.stringify({ profile: 'implementer' }), provider: 'openai', outcome: 'ok', created: 100, started: 102, finished: 107,
+            prompt: JSON.stringify(prompt), response: JSON.stringify({ answer: 'Historical result' }), workspace: JSON.stringify({ edits: [{ path: 'reader.rs', content: 'saved code' }] }) } } }] }, async () => null);
+    assert.equal(turn.stage, 'implement');
+    assert.equal(turn.agent, 'implementer');
+    assert.equal(turn.outcome, 'ok');
+    assert.equal(turn.queuedMs, 2000);
+    assert.equal(turn.durationMs, 5000);
+    assert.equal(turn.run.id, 123);
+    assert.equal(turn.run.attempt, 2);
+    assert.equal(turn.session.turn, 3);
+    assert.match(turn.prompt.instructions, /Follow the plan/);
+    assert.match(turn.response, /Historical result/);
+    assert.match(turn.diff, /reader.rs/);
+});
+
+
+test('standalone reviews retain current PR base movement and one latest verdict per reviewer and round', () => {
+    const task = { id: 'review-task', repository: 'acme/upstream', issue_number: 44, stage: 'complete', mode: 'manual', revision: 9 };
+    const snapshot = { head: 'head', base_tip: 'old-base', base_ref: 'main', merge_base: 'merge-base', configuration: { max_model_calls: 48 } };
+    const records = [{ entity: 'standalone_review', body: { round: 2, snapshot, used_model_calls: 4, enrolled_at: '2026-11-20T10:00:00Z' } },
+        { entity: 'target_index', body: { kind: 'pull', document: { head: { sha: 'head' }, base: { sha: 'new-base', ref: 'main' }, state: 'closed', merged_at: '2026-11-21T10:00:00Z' } } },
+        ...[1, 2].map((round) => ({ entity: 'report', body: { report_id: `report-${round}`, standalone_task_id: task.id, status: 'confirmed', body: `<!-- concurro:task-report:report-${round} -->\n${JSON.stringify({ reviewer: 'reviewer', round, head: 'head' })}` } }))];
+    const view = reviewFromRead(task, { records, history: { rounds: [1, 2].map((number) => ({ number, snapshot })), attempts: [
+        { round: 1, reviewer_id: 'reviewer', validated_report: { verdict: 'changes_requested' } },
+        { round: 2, reviewer_id: 'reviewer', validated_report: null },
+        { round: 2, reviewer_id: 'reviewer', validated_report: { verdict: 'approve' } }
+    ] } });
+    assert.equal(view.changedSinceReview, true);
+    assert.equal(view.observed.merged, true);
+    assert.equal(view.rounds[1].reviewers.length, 1);
+    assert.equal(view.rounds[1].reviewers[0].verdict, 'approve');
+    assert.equal(view.rounds[1].reviewers[0].reportId, 'report-2');
+    assert.equal(view.rounds[0].reviewers[0].reportId, 'report-1');
+    assert.equal(view.enrolledAt, '2026-11-20T10:00:00Z');
+});
+
+
+test('run lists retain an original serving attempt without lending its identity to a rerun', () => {
+    const row = (attempt, attribution) => ({ item_id: `123/${attempt}`, source_at: '', document: { id: 123, attempt, attribution,
+        status: 'completed', conclusion: 'success', created_at: '2026-11-21T10:00:00Z' } });
+    const [first] = runsFromRead([row(2, null), row(1, { repository: 'acme/issues', issue: 7, kind: 'contribution', turn: 1,
+        historical: true, deployment: 'python', source_id: 'original', association: 'assigned' })]);
+    assert.equal(first.attempt, 1);
+    assert.deepEqual(first.diagnostic, { deployment: 'python', sourceId: 'original' });
+    const [second] = runsFromRead([row(1, null), row(2, { repository: 'acme/upstream', issue: 9, kind: 'review', association: 'assigned' })]);
+    assert.equal(second.attempt, 2);
+    assert.equal(second.kind, 'review');
+});
+
+test('missing historical debit evidence stays explicitly unavailable', () => {
+    const rows = sponsorshipsFromRead({ facts: [], charged_calls: [], unavailable: [{ repository: 'acme/issues', number: 7, reason: 'Checkpoint lacks credential debit evidence.' }] });
+    assert.equal(rows.length, 0);
+    assert.equal(rows.usageUnavailable.length, 1);
+});
+
+
+test('historical charges alone never claim a pending current consent request', () => {
+    const [issue] = sponsorshipsFromRead({ facts: [], charged_calls: [{ id: 'old-debit', repository: 'acme/issues', number: 7,
+        kind: 'contributed', provider: 'openai', sponsor: '42', calls: 3 }] });
+    assert.equal(issue.sponsorships.status, 'unknown');
+    assert.equal(issue.sponsorships.scope, 'own');
+    assert.deepEqual(issue.sponsorships.slots, {});
+});
+
+test('reviewer badges and readiness share the current-head round selector', async () => {
+    const source = await readFile(new URL('../src/lib/meta.ts', import.meta.url), 'utf8');
+    const parsed = ts.createSourceFile('meta.ts', source, ts.ScriptTarget.Latest, true);
+    const selector = parsed.statements.find((statement) => ts.isFunctionDeclaration(statement) && statement.name?.text === 'currentReviewRound');
+    const module = new URL('../.svelte-kit/review-head-test.mjs', import.meta.url);
+    await writeFile(module, ts.transpileModule(selector.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext } }).outputText);
+    const { currentReviewRound } = await import(module.href);
+    const task = { pr: { headSha: 'ddddddd' }, rounds: [{ headSha: 'bbbbbbb', votes: [{ verdict: 'approve' }] }] };
+    assert.equal(currentReviewRound(task), undefined);
+    task.rounds.push({ headSha: 'd'.repeat(40), votes: [{ verdict: 'pending' }] });
+    assert.equal(currentReviewRound(task), task.rounds[1]);
 });

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { relTime, reviewHref } from '#lib/format.ts';
-	import { pullStateMeta } from '#lib/meta.ts';
+	import { ciMeta, pullStateMeta } from '#lib/meta.ts';
 	import type { ReviewSummary } from '#lib/types.ts';
 	import Badge from './Badge.svelte';
 	import DataTable from './DataTable.svelte';
@@ -13,7 +13,7 @@
 {#if reviews.length}
 	<Panel flush title="Pull request reviews" meta={String(reviews.length)}>
 		<DataTable label="Pull request reviews">
-			<thead><tr><th>Pull request</th><th>State</th><th>Head</th><th class="r">Updated</th></tr></thead>
+			<thead><tr><th>Pull request</th><th>State</th><th>Head</th><th>CI</th><th class="r">Updated</th></tr></thead>
 			<tbody>
 				{#each reviews as review (`${review.owner}/${review.repo}#${review.pr}`)}
 					<tr>
@@ -23,6 +23,7 @@
 						</td>
 						<td class="nowrap"><Badge plain meta={pullStateMeta(review)} /></td>
 						<td class="mono nowrap">{review.headSha}</td>
+                        <td><Badge plain meta={ciMeta[review.ci]} /></td>
 						<td class="r nowrap muted">{relTime(review.updatedAt)}</td>
 					</tr>
 				{/each}

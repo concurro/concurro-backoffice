@@ -30,12 +30,12 @@
 	const DONE: Stage[] = [...MERGED_STAGES, 'closed', 'rejected'];
 
 	function tiles(tasks: Task[]) {
-		const count = (f: (t: Task) => boolean) => tasks.filter(f).length;
+		const count = (f: (t: Task) => boolean) => tasks.filter((task) => !task.historical && f(task)).length;
 		return [
 			{ label: 'Active', value: count((t) => ACTIVE.includes(t.stage)), hint: 'Agents are working', icon: Activity, tone: 'info' },
 			{ label: 'Awaiting human', value: count((t) => t.stage === 'clarify' || t.stage === 'planned'), hint: 'Approval or input needed', icon: UserRoundCheck, tone: 'warning' },
 			{ label: 'Blocked', value: count((t) => ['blocked', 'escalated', 'awaiting_credentials', 'budget_exhausted'].includes(taskStage(t))), hint: 'Paused or escalated', icon: OctagonAlert, tone: 'danger' },
-			{ label: 'Ready for merge', value: count((t) => t.stage === 'gates' && (t.pr?.ready ?? true)), hint: 'Handed off to maintainers', icon: GitPullRequestArrow, tone: 'success' }
+			{ label: 'Merge signoff', value: count((t) => ['gates', 'ready'].includes(t.stage)), hint: 'Awaiting maintainer signoff', icon: GitPullRequestArrow, tone: 'success' }
 		] satisfies { label: string; value: number; hint: string; icon: IconType; tone: Tone }[];
 	}
 
@@ -49,7 +49,7 @@
 
 	function stageCounts(target: Target, tasks: Task[]) {
 		const mine = tasks.filter(inTarget(target));
-		const live = mine.filter((t) => !PARKED.includes(taskStage(t)) && !DONE.includes(t.stage));
+		const live = mine.filter((t) => !t.historical && !PARKED.includes(taskStage(t)) && !DONE.includes(t.stage));
 		return {
 			total: mine.length,
 			perStep: steps.map((s, i) => ({ label: s.label, n: live.filter((t) => stepIndex(t.atStage) === i).length })),

@@ -14,10 +14,10 @@
 </script>
 
 <Panel title="Design review" meta={generations.length ? `${generations.length} generation${generations.length > 1 ? 's' : ''}` : undefined} flush id="design-review">
-	{#each generations as gen, i (gen.generation)}
+	{#each generations as gen, i (`${gen.generation}:${gen.phase ?? 0}`)}
 		<details open={i === 0}>
 			<summary>
-				<span class="gen">Generation {gen.generation}</span>
+				<span class="gen">Generation {gen.generation}{#if gen.phase} · Phase {gen.phase}{/if}</span>
 				<span class="muted">{#if version(gen.planId)}plan v{version(gen.planId)}{' '}{/if}<span class="mono">{gen.planId}</span>{#if gen.at} · {relTime(gen.at)}{/if}</span>
 				<span class="verdicts">
 					{#each gen.reviews as r}<Badge plain meta={verdictMeta[r.verdict]} title="{r.agent}: {verdictMeta[r.verdict].label}"><span class="sr-only">{r.agent}: {verdictMeta[r.verdict].label}</span></Badge>{/each}

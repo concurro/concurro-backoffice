@@ -7,6 +7,7 @@ export function needsYou(tasks: Task[]): NeedsYouItem[] {
 	const mine = (task: Task) => !!session.me.id && Object.values(task.sponsorships?.slots ?? {}).some((slot) => slot?.sponsor_id === String(session.me.id));
 	const items: NeedsYouItem[] = [];
 	for (const task of tasks) {
+        if (task.historical) continue;
 		const plan = task.plans.at(-1);
 		if (task.stage === 'planned' && task.mode === 'manual')
 			items.push({ kind: 'plan_approval', task, text: plan ? `Plan v${plan.version} is waiting for a writer’s approval` : 'A plan is waiting for a writer’s approval' });

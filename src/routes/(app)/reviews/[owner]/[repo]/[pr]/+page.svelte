@@ -17,7 +17,7 @@
 	import ReviewCommandBar from '#lib/components/task/ReviewCommandBar.svelte';
 	import { actions as writes } from '#lib/api/index.ts';
 	import { pullUrl, relTime, reportHref, shortSha, targetHref } from '#lib/format.ts';
-	import { openFindings, pullStateMeta, reviewStageMeta, reviewVerdictMeta, roundOutcomeMeta } from '#lib/meta.ts';
+	import { ciMeta, openFindings, pullStateMeta, reviewStageMeta, reviewVerdictMeta, roundOutcomeMeta } from '#lib/meta.ts';
 	import { withBase } from '#lib/paths.ts';
 	import type { PageProps } from './$types';
 
@@ -51,6 +51,7 @@
 {:else}
 	{@const { snapshot, observed, check } = task}
 	{#if data.resource.error}<ErrorState error={data.resource.error} retry={data.resource.refresh} />{/if}
+	{#if task.historical}<Alert tone="note" title="Historical review evidence">Snapshot collected {task.historical.observedAt} from {task.historical.deployment}. Reports describe the recorded review snapshot.</Alert>{/if}
 	<PageHeader title={task.title}>
 		{#snippet eyebrow()}
 			<a class="mono" href={targetHref(task)}>{task.owner}/{task.repo}</a>
@@ -66,12 +67,14 @@
 		<span class="muted updated">Updated {relTime(task.updatedAt)}</span>
 	</PageHeader>
 
+	{#if !task.historical}
 	<Alert tone={task.alert.tone} title={task.alert.title}>
 		<Inline text={task.alert.body} />
 		{#snippet actions()}
 			{#if task.stage === 'awaiting_credentials'}<Button size="sm" href={withBase('/me/credentials')}>Fix credentials</Button>{/if}
 		{/snippet}
 	</Alert>
+	{/if}
 
 	{#if task.changedSinceReview}
 		<Alert tone="warning" title="The pull request changed after the reviewed snapshot">
@@ -105,6 +108,8 @@
 						<dt>Base tip</dt><dd>{@render sha(observed.baseTip)} {@render moved(!!snapshot.head && observed.baseTip !== snapshot.baseTip)}</dd>
 						<dt>Title</dt><dd><Inline text={observed.title} /> {@render moved(!!snapshot.head && observed.title !== snapshot.title)}</dd>
 						<dt>State</dt><dd><Badge plain meta={pullStateMeta(observed)} /></dd>
+                        <dt>CI</dt><dd><Badge plain meta={ciMeta[observed.ci ?? 'unknown']} /></dd>
+                        <dt>Changes</dt><dd class="mono">{#if observed.additions != null && observed.deletions != null}+{observed.additions} / −{observed.deletions}{:else}Unavailable{/if}</dd>
 					</dl>
 					<p class="note muted">As GitHub last reported it{task.changedSinceReview ? '; not covered by the review' : ''}.</p>
 				</Panel>
@@ -165,14 +170,14 @@
 				</p>
 				{#if check.round !== null}<p class="note muted">Check run for round {check.round}{#if check.attempt !== null}, attempt {check.attempt}{/if}.</p>{/if}
 			</Panel>
-			<ProviderSponsorship
+			{#if !task.historical}<ProviderSponsorship
 				issue={{ owner: task.owner, repo: task.repo, issue: task.pr }}
 				post={writes.reviewCommand}
 				target={data.resource.value?.target}
 				refresh={data.resource.refresh}
 				projection={task.sponsorships}
 				writer={data.resource.value?.issueWriter ?? false}
-			/>
+			/>{/if}
 		</div>
 	</div>
 

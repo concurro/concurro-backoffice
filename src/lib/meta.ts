@@ -210,3 +210,10 @@ export const issueRepositories = (target: Target) => target.issueRepositories ??
 /** Whether a task or issue belongs to a target. */
 export const inTarget = (target: Target) => (item: { owner: string; repo: string }) =>
 	issueRepositories(target).includes(`${item.owner}/${item.repo}`);
+
+
+/** Latest reviewer round recorded for the PR head currently displayed. */
+export function currentReviewRound(task: Task): Task['rounds'][number] | undefined {
+    const head = task.pr?.headSha;
+    return head ? task.rounds.findLast((round) => !!round.headSha && round.headSha.slice(0, 7) === head.slice(0, 7)) : undefined;
+}

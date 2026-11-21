@@ -1,9 +1,9 @@
 import { cached, cacheEpoch, clearTaskCache } from './cache.svelte.ts';
 import { base } from '#lib/paths.ts';
-import type { Command, LiveOperatorStatus, TargetConfiguration, TargetView, CredentialEntry, CredentialList, CredentialListing, CredentialPolicy, CredentialSecret, CredentialTypeId, IssueIntent, IssueRef, ModelProfile, Overview, RelayOverview, RelayPending, Report, ReviewCommand, ReviewView, Target, TargetRuns, Task, TaskSection, TaskView, Turn, TurnRuns } from '#lib/types.ts';
+import type { Command, LiveOperatorStatus, ReadFreshness, TargetConfiguration, TargetView, CredentialEntry, CredentialList, CredentialListing, CredentialPolicy, CredentialSecret, CredentialTypeId, IssueIntent, IssueRef, ModelProfile, Overview, RelayOverview, RelayPending, Report, ReviewCommand, ReviewView, Target, TargetRuns, Task, TaskSection, TaskView, Turn, TurnRuns } from '#lib/types.ts';
 import { follow, type ChangeSource } from './events.ts';
-import { ApiError, readModel, type ReadIndexPage, type ReadTarget, type ReadTargetConfiguration, type ReadTask, type ReadTaskDetail, type ReadTaskPage, type ReadTranscriptLine, type ReadTranscriptPage } from './read-model.ts';
-import { issueFromIndex, pullFromIndex, reportArtifact, reviewFromRead, reviewSummaryFromRead, runsFromRead, sponsorshipFromRead, targetFromRead, targetConfigurationFromRead, taskFromRead, turnsFromRead } from './read-adapter.ts';
+import { ApiError, readModel, type ReadHistorical, type ReadIndexPage, type ReadTarget, type ReadTargetConfiguration, type ReadTask, type ReadTaskDetail, type ReadTaskPage, type ReadTranscriptLine, type ReadTranscriptPage } from './read-model.ts';
+import { activityFromRead, enrichReview, enrichReviewSummary, enrichTask, historicalView, issueFromIndex, pullFromIndex, reportArtifact, reviewFromRead, reviewSummaryFromRead, runsFromRead, sponsorshipFromRead, sponsorshipsFromRead, targetFromRead, targetConfigurationFromRead, taskFromRead, turnsFromRead } from './read-adapter.ts';
 import { remember, session, type Me } from './session.svelte.ts';
 
 export { ApiError } from './read-model.ts';
@@ -65,32 +65,94 @@ async function readTasks(filter?: string): Promise<ReadTask[]> {
 }
 
 /** Page one saved GitHub list belonging to a configured target. */
-async function readIndex(owner: string, repo: string, kind: 'issue' | 'pull' | 'run'): Promise<ReadIndexPage['rows']> {
-	const rows: ReadIndexPage['rows'] = [];
+async function readIndex(owner: string, repo: string, kind: 'issue' | 'pull' | 'run'): Promise<ReadIndexPage['rows'] & { cache?: ReadFreshness }> {
+	const rows: ReadIndexPage['rows'] & { cache?: ReadFreshness } = [];
 	let cursor: string | null = null;
 	do {
 		const query = new URLSearchParams({ kind });
 		if (cursor) query.set('cursor', cursor);
 		const page = await readModel<ReadIndexPage>(`/targets/${path(owner, repo)}/index?${query}`);
 		rows.push(...page.rows);
+        if (page.cache) rows.cache = page.cache;
 		cursor = page.next_cursor;
 	} while (cursor);
 	return rows;
 }
 
+/** Show the oldest verification and any failed refresh among the lists a page consumed. */
+function listFreshness(reads: (ReadFreshness | undefined)[]): ReadFreshness | undefined {
+    const known = reads.filter((read): read is ReadFreshness => !!read);
+    if (!known.length) return undefined;
+    const oldest = [...known].sort((a, b) => String(a.observedAt ?? '').localeCompare(String(b.observedAt ?? '')))[0];
+    return { ...oldest, stale: known.some((read) => read.stale), refreshing: known.some((read) => read.refreshing),
+        error: known.find((read) => read.error)?.error ?? null };
+}
+
+/** Page verified historical snapshots independently of the live task model. */
+async function readHistorical(owner: string, repo: string, kind: 'contribution' | 'review'): Promise<ReadHistorical[]> {
+    const rows: ReadHistorical[] = [];
+    let cursor: string | null = null;
+    do {
+        const query = new URLSearchParams({ kind });
+        if (cursor) query.set('cursor', cursor);
+        const page = await readModel<{ rows: ReadHistorical[]; next_cursor: string | null }>(`/targets/${path(owner, repo)}/historical?${query}`);
+        rows.push(...page.rows);
+        cursor = page.next_cursor;
+    } while (cursor);
+    return rows;
+}
+
+/** Load current and historical rows under one configured target identity. */
+async function readTarget(source: ReadTarget, taskRows?: ReadTask[]): Promise<TargetView> {
+    const target = targetFromRead(source);
+    const [owner, repo] = source.upstream.split('/');
+    const [live, issueRows, pullRows, historicalTasks, historicalReviews] = await Promise.all([
+        taskRows ?? readTasks(source.upstream), readIndex(owner, repo, 'issue'), readIndex(owner, repo, 'pull'),
+        readHistorical(owner, repo, 'contribution'), readHistorical(owner, repo, 'review')
+    ]);
+    const indexedIssues = issueRows.map((row) => issueFromIndex(row, source.issue_repository));
+    const indexedPulls = pullRows.map((row) => pullFromIndex(row, indexedIssues))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.number - a.number);
+    const tasks = live.filter((item) => item.kind === 'contribution').map((item) => enrichTask(taskFromRead(item), indexedIssues, indexedPulls));
+    for (const row of historicalTasks) {
+        if (!tasks.some((task) => task.issue === row.record.number)) tasks.push(enrichTask((historicalView(row) as TaskView).task, indexedIssues, indexedPulls));
+    }
+    const reviews = live.filter((item) => item.kind === 'standalone_pr_review').map(reviewSummaryFromRead);
+    for (const row of historicalReviews) {
+        const task = (historicalView(row) as ReviewView).task;
+        if (!reviews.some((review) => review.pr === task.pr)) reviews.push({ owner: task.owner, repo: task.repo, pr: task.pr,
+            title: task.title, open: task.observed.open, draft: task.observed.draft, branch: '', headSha: task.observed.head.slice(0, 7), ci: 'unknown', updatedAt: task.updatedAt });
+    }
+    const enrolled = new Set(tasks.map((task) => task.issue));
+    return { target, tasks, reviews: reviews.map((review) => enrichReviewSummary(review, indexedPulls.find((pull) => pull.number === review.pr))), issues: indexedIssues.filter((issue) => !enrolled.has(issue.issue)), indexedPulls, cache: listFreshness([issueRows.cache, pullRows.cache]) };
+}
+
 /** Resolve an issue task through the stable task ID in the v2 issue response. */
 async function readTaskView(owner: string, repo: string, issue: number): Promise<TaskView> {
-	const page = await readModel<{ task: ReadTask | null; issue: { document?: Record<string, unknown> } }>(`/issues/${path(owner, repo, issue)}`);
-	if (!page.task) throw new ApiError(404, 'This issue has no enrolled task.');
-	const detail = await readModel<ReadTaskDetail>(`/tasks/${encodeURIComponent(page.task.id)}`);
-	const targetPage = await readModel<{ targets: ReadTarget[] }>('/targets');
-	const target = targetPage.targets.find((item) =>
-		item.issue_repository.toLowerCase() === `${owner}/${repo}`.toLowerCase());
-	const viewTarget = targetFromRead(target ?? {
-		upstream: `${owner}/${repo}`, issue_repository: `${owner}/${repo}`, fork: ''
-	});
-	viewTarget.writer = detail.viewer.tier === 'writer';
-	return { task: taskFromRead(detail.task, detail), target: viewTarget, issueWriter: detail.viewer.tier === 'writer' };
+    const page = await readModel<{ task: ReadTask | null; issue: { document?: Record<string, unknown> } }>(`/issues/${path(owner, repo, issue)}`);
+    if (!page.task) {
+        const historical = (await readHistorical(owner, repo, 'contribution')).find((row) => row.record.number === issue);
+        if (!historical) throw new ApiError(404, 'No task evidence is available for this issue.');
+        const view = historicalView(historical) as TaskView;
+        const issues = page.issue.document ? [issueFromIndex({ item_id: String(issue), source_at: '', document: page.issue.document }, `${owner}/${repo}`)] : [];
+        const pulls = (await readIndex(view.target.owner, view.target.repo, 'pull')).map((row) => pullFromIndex(row, issues));
+        return { ...view, task: enrichTask(view.task, issues, pulls) };
+    }
+    const detail = await readModel<ReadTaskDetail>(`/tasks/${encodeURIComponent(page.task.id)}`);
+    const targets = (await readModel<{ targets: ReadTarget[] }>('/targets')).targets;
+    const target = targets.find((item) => item.issue_repository.toLowerCase() === `${owner}/${repo}`.toLowerCase());
+    const viewTarget = targetFromRead(target ?? { upstream: `${owner}/${repo}`, issue_repository: `${owner}/${repo}`, fork: '' });
+    viewTarget.writer = detail.viewer.tier === 'writer';
+    const issueRow = issueFromIndex({ item_id: String(issue), source_at: '', document: page.issue.document ?? {} }, `${owner}/${repo}`);
+    const pulls = detail.viewer.tier === 'writer' ? (await readIndex(viewTarget.owner, viewTarget.repo, 'pull')).map((row) => pullFromIndex(row, [issueRow])) : [];
+    return { task: enrichTask(taskFromRead(detail.task, detail), page.issue.document ? [issueRow] : [], pulls), target: viewTarget, issueWriter: detail.viewer.tier === 'writer' };
+}
+
+/** Resolve original imported turn metadata under its existing writer-scoped API. */
+async function historicalTurns(owner: string, repo: string, issue: number): Promise<ReadTaskDetail> {
+    const page = await readModel<{ historical_turns: { deployment: string; source_id: string }[] }>(`/issues/${path(owner, repo, issue)}`);
+    const bodies = await Promise.all(page.historical_turns.map((turn) => readModel<Record<string, unknown>>(`/imports/${encodeURIComponent(turn.deployment)}/turns/${encodeURIComponent(turn.source_id)}`)));
+    return { records: bodies.map((body) => ({ entity: 'imported_turn', body })) } as ReadTaskDetail;
 }
 
 /** Preserve one signed action identity when its first response is uncertain. */
@@ -115,19 +177,17 @@ async function sendCommand(task: IssueRef, command: Command, argument?: string, 
 /** Read the overview; a read that a command or account change outdated leaves the session's lists alone. */
 async function readOverview(): Promise<Overview> {
 	const epoch = cacheEpoch();
-	const [targetPage, taskRows] = await Promise.all([
-		readModel<{ targets: ReadTarget[] }>('/targets'), readTasks()
+	const [targetPage, taskRows, activityPage] = await Promise.all([
+        readModel<{ targets: ReadTarget[] }>('/targets'), readTasks(), readModel<{ events: Record<string, unknown>[] }>('/activity')
 	]);
-	const targets = targetPage.targets.map(targetFromRead);
-	const tasks = taskRows.filter((task) => task.kind === 'contribution').map((task) => taskFromRead(task));
-	const reviews = taskRows.filter((task) => task.kind === 'standalone_pr_review').map(reviewSummaryFromRead);
-	const issuePages = await Promise.all(targets.map(async (target) => {
-		const repository = target.issueRepositories?.[0] ?? `${target.owner}/${target.repo}`;
-		return (await readIndex(target.owner, target.repo, 'issue')).map((row) => issueFromIndex(row, repository));
-	}));
-	const enrolled = new Set(tasks.map((task) => `${task.owner}/${task.repo}#${task.issue}`.toLowerCase()));
-	const issues = issuePages.flat().filter((issue) => !enrolled.has(`${issue.owner}/${issue.repo}#${issue.issue}`.toLowerCase()));
-	const result: Overview = { targets, tasks, reviews, issues, activity: [] };
+    const views = await Promise.all(targetPage.targets.map((source) => readTarget(source,
+        taskRows.filter((task) => task.repository.toLowerCase() === source.issue_repository.toLowerCase()
+            || task.kind === 'standalone_pr_review' && task.repository.toLowerCase() === source.upstream.toLowerCase()))));
+    const tasks = views.flatMap((view) => view.tasks);
+    const activity = [...activityFromRead(activityPage.events), ...tasks.flatMap((task) => task.timeline.map((event) => ({ ...event,
+        id: `${task.owner}/${task.repo}#${task.issue}:${event.id}`, task: { owner: task.owner, repo: task.repo, issue: task.issue } }))) ]
+        .sort((a, b) => b.at.localeCompare(a.at)).slice(0, 30);
+    const result: Overview = { targets: views.map((view) => view.target), tasks, reviews: views.flatMap((view) => view.reviews), issues: views.flatMap((view) => view.issues), activity, cache: listFreshness(views.map((view) => view.cache)) };
 	if (epoch === cacheEpoch()) remember(result);
 	return result;
 }
@@ -150,20 +210,7 @@ export const api = {
 				[item.upstream, item.issue_repository].some((repository) =>
 					repository.toLowerCase() === `${owner}/${repo}`.toLowerCase()));
 			if (!source) throw new ApiError(404, 'Target is unavailable.');
-			const target = targetFromRead(source);
-			const [upstreamOwner, upstreamRepo] = source.upstream.split('/');
-			const [taskRows, issueRows, pullRows] = await Promise.all([
-				readTasks(source.upstream), readIndex(upstreamOwner, upstreamRepo, 'issue'),
-				readIndex(upstreamOwner, upstreamRepo, 'pull')
-			]);
-			const tasks = taskRows.filter((item) => item.kind === 'contribution').map((item) => taskFromRead(item));
-			const reviews = taskRows.filter((item) => item.kind === 'standalone_pr_review').map(reviewSummaryFromRead);
-			const enrolled = new Set(tasks.map((item) => item.issue));
-			const indexedIssues = issueRows.map((item) => issueFromIndex(item, source.issue_repository));
-			const issues = indexedIssues.filter((item) => !enrolled.has(item.issue));
-			const indexedPulls = pullRows.map((row) => pullFromIndex(row, indexedIssues))
-				.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.number - a.number);
-			return { target, tasks, reviews, issues, indexedPulls } satisfies TargetView;
+            return readTarget(source);
 		});
 	},
     /** Read current allowlisted settings independently from target task/index loading. */
@@ -178,7 +225,7 @@ export const api = {
 	targetRuns: (owner: string, repo: string) =>
 		cached(`runs:${path(owner, repo)}`, async (): Promise<TargetRuns> => {
 			const rows = await readIndex(owner, repo, 'run');
-			return { runs: runsFromRead(rows), message: null } satisfies TargetRuns;
+			return { runs: runsFromRead(rows), message: null, cache: rows.cache } satisfies TargetRuns;
 		}),
 	async task(owner: string, repo: string, issue: number): Promise<{ task: Task; target: Target; issueWriter: boolean }> {
 		return readTaskView(owner, repo, issue);
@@ -214,12 +261,24 @@ export const api = {
 		return cached(`review:${path(owner, repo, pr)}`, async () => {
 			const summary = (await readTasks(`${owner}/${repo}`)).find((item) =>
 				item.kind === 'standalone_pr_review' && item.issue_number === pr);
-			if (!summary) throw new ApiError(404, 'Review not found.');
+            if (!summary) {
+                const row = (await readHistorical(owner, repo, 'review')).find((row) => row.record.number === pr);
+                if (!row) throw new ApiError(404, 'Review not found.');
+                const view = historicalView(row) as ReviewView;
+                const pull = (await readIndex(owner, repo, 'pull')).map((row) => pullFromIndex(row)).find((pull) => pull.number === pr);
+                return { ...view, task: enrichReview(view.task, pull) };
+            }
 			const detail = await readModel<ReadTaskDetail>(`/tasks/${encodeURIComponent(summary.id)}`);
 			const target = (await readModel<{ targets: ReadTarget[] }>('/targets')).targets.find((item) =>
 				item.upstream.toLowerCase() === `${owner}/${repo}`.toLowerCase());
 			if (!target) throw new ApiError(404, 'Target is unavailable.');
-			return { task: reviewFromRead(detail.task, detail), target: targetFromRead(target),
+            if (detail.viewer.tier === 'writer') {
+                const index = (await readIndex(owner, repo, 'pull')).find((row) => Number(row.document.number ?? row.item_id) === pr);
+                if (index) detail.records = [...(detail.records ?? []).filter((record) => record.entity !== 'target_index'), { entity: 'target_index', body: { kind: 'pull', document: index.document } }];
+            }
+            const pull = (detail.records ?? []).find((record) => record.entity === 'target_index' && record.body.kind === 'pull');
+            const indexed = pull ? pullFromIndex({ item_id: String(pr), source_at: '', document: pull.body.document as Record<string, unknown> }) : undefined;
+            return { task: enrichReview(reviewFromRead(detail.task, detail), indexed), target: targetFromRead(target),
 				issueWriter: detail.viewer.tier === 'writer' } satisfies ReviewView;
 		});
 	},
@@ -228,7 +287,12 @@ export const api = {
 		cached(`report:${path(owner, repo, number)}/${encodeURIComponent(id)}`, () =>
 			readTasks(`${owner}/${repo}`).then(async (tasks) => {
 				const task = tasks.find((item) => item.kind === 'standalone_pr_review' && item.issue_number === number);
-				if (!task) throw new ApiError(404, 'Report not found.');
+                if (!task) {
+                    const row = (await readHistorical(owner, repo, 'review')).find((row) => row.record.number === number);
+                    const report = row?.record.reports[id];
+                    if (!report) throw new ApiError(404, 'Report not found.');
+                    return report;
+                }
 				const detail = await readModel<ReadTaskDetail>(`/tasks/${encodeURIComponent(task.id)}`);
 				const record = detail.records?.find((item) => item.entity === 'report'
 					&& item.body.report_id === id && item.body.standalone_task_id === task.id);
@@ -252,14 +316,15 @@ export const api = {
 	taskSection(task: Task, section: TaskSection) {
 		const key = path(task.owner, task.repo, task.issue);
 		return cached(`section:${key}:${section}`, async () => {
-			const detail = await readModel<ReadTaskDetail>(`/tasks/${encodeURIComponent(task.id ?? '')}`);
-			return { task: taskFromRead(detail.task, detail) };
+            if (task.historical) return { task };
+            const view = await readTaskView(task.owner, task.repo, task.issue);
+            return { task: view.task };
 		}, task.revision ?? task.updatedAt);
 	},
 	turns: (owner: string, repo: string, issue: number) =>
 		readTaskView(owner, repo, issue).then(async (view) => {
-			const detail = await readModel<ReadTaskDetail>(`/tasks/${encodeURIComponent(view.task.id ?? '')}`);
-			const turns = await turnsFromRead(detail, (turn, digest) => readModel<unknown>(
+            const detail = view.task.historical ? await historicalTurns(owner, repo, issue) : await readModel<ReadTaskDetail>(`/tasks/${encodeURIComponent(view.task.id ?? '')}`);
+            const turns = await turnsFromRead(detail, (turn, digest) => readModel<unknown>(
 				`/tasks/${encodeURIComponent(detail.task.id)}/turns/${encodeURIComponent(turn)}/artifacts/${encodeURIComponent(digest)}`));
 			return { task: view.task, turns };
 		}),
@@ -287,18 +352,30 @@ export const api = {
 	/** Load durable runner identities and their current indexed workflow runs. */
 	turnRuns: async (owner: string, repo: string, issue: number, identifier: string): Promise<TurnRuns> => {
 		const view = await readTaskView(owner, repo, issue);
-		const detail = await readModel<ReadTaskDetail>(`/tasks/${encodeURIComponent(view.task.id ?? '')}`);
-		const runners = Array.isArray(detail.history?.runners) ? detail.history.runners as Record<string, unknown>[] : [];
+        if (view.task.historical) {
+            const detail = await historicalTurns(owner, repo, issue);
+            const turn = (await turnsFromRead(detail, async () => null)).find((turn) => turn.id === identifier);
+            if (!turn?.run.id) return { runs: [], message: 'No workflow run was recorded for this imported turn.' };
+            const indexed = await readIndex(view.target.owner, view.target.repo, 'run');
+            const source = indexed.find((row) => Number(row.document.id) === turn.run.id && Number(row.document.attempt ?? row.document.run_attempt ?? 1) === (turn.run.attempt ?? 1))?.document ?? {};
+            return { runs: [{ id: turn.run.id, attempt: turn.run.attempt ?? 1,
+                url: String(source.html_url ?? `https://github.com/${view.target.fork}/actions/runs/${turn.run.id}`),
+                workflow: String(source.name ?? ''), status: String(source.status ?? ''),
+                conclusion: source.conclusion == null ? null : String(source.conclusion),
+                session: turn.run.runner ?? '', association: 'assigned', jobs: null }], message: null };
+        }
+        const detail = await readModel<ReadTaskDetail>(`/tasks/${encodeURIComponent(view.task.id ?? '')}`);
+        const runners = Array.isArray(detail.history?.runners) ? detail.history.runners as Record<string, unknown>[] : [];
 		const owned = runners.filter((runner) => runner.turn_id === identifier && runner.run_id != null);
 		if (!owned.length) return { runs: [], message: 'No workflow run was recorded for this turn.' };
 		const indexed = await readIndex(view.target.owner, view.target.repo, 'run');
 		return {
 			runs: owned.map((runner) => {
 				const id = Number(runner.run_id);
-				const row = indexed.find((item) => Number(item.document.id) === id);
+				const row = indexed.find((item) => Number(item.document.id) === id && Number(item.document.attempt ?? item.document.run_attempt ?? 1) === 1);
 				const source = row?.document ?? {};
 				return {
-					id, attempt: Number(source.run_attempt ?? 1),
+					id, attempt: Number(source.attempt ?? source.run_attempt ?? 1),
 					url: String(source.html_url ?? `https://github.com/${view.target.fork}/actions/runs/${id}`),
 					workflow: String(source.name ?? source.workflow_id ?? ''),
 					status: String(source.status ?? runner.dispatch_status ?? ''),
@@ -320,17 +397,7 @@ export const api = {
 		return { ...result, targets: overview.targets };
 	},
 	sponsorships: async () => {
-		const page = await readModel<{ facts: { repository: string; number: number; body: Record<string, unknown> }[] }>('/me/sponsorships');
-		const issues = new Map<string, IssueIntent>();
-		for (const fact of page.facts) {
-			const [owner, repo] = fact.repository.split('/');
-			const key = `${fact.repository}#${fact.number}`;
-			issues.set(key, issues.get(key) ?? {
-				owner, repo, issue: fact.number, title: `Issue #${fact.number}`,
-				author: '', labels: [], updatedAt: String(fact.body.source_at ?? '')
-			});
-		}
-		return [...issues.values()];
+        return sponsorshipsFromRead(await readModel<Parameters<typeof sponsorshipsFromRead>[0]>('/me/sponsorships'));
 	},
 	/** Sponsor setup and live link telemetry; never cached, since connections change. */
 	relays: () => request<RelayOverview>('GET', '/api/me/relays'),

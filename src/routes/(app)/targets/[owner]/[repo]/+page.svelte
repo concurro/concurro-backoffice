@@ -16,9 +16,9 @@
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import Tabs from '#lib/components/Tabs.svelte';
 	import TaskSignals from '#lib/components/TaskSignals.svelte';
-	import { duration, issueHref, relTime, taskHref } from '#lib/format.ts';
+	import { duration, issueHref, relTime, reviewHref, taskHref } from '#lib/format.ts';
 	import { withBase } from '#lib/paths.ts';
-	import { PARKED_STAGES, inTarget, issueRepositories, taskStage, roleLabel, taskStageMeta, pullStateMeta, reviewStageMeta } from '#lib/meta.ts';
+	import { PARKED_STAGES, inTarget, issueRepositories, taskStage, roleLabel, taskStageMeta, ciMeta, pullStateMeta, reviewStageMeta } from '#lib/meta.ts';
 	import { api, profile, session } from '#lib/api/index.ts';
 	import type { ActionsRun, ReviewSummary, Stage, Task, TargetView, Tone } from '#lib/types.ts';
 	import type { PageProps } from './$types';
@@ -43,11 +43,18 @@
 	const groups: Record<string, { label: string; stages?: Stage[] }> = {
 		all: { label: 'All stages' },
 		active: { label: 'Active', stages: ['intake', 'plan', 'plan_qc', 'implement', 'publish', 'review'] },
-		human: { label: 'Awaiting human', stages: ['clarify', 'planned', 'gates'] },
+		human: { label: 'Awaiting human', stages: ['clarify', 'planned', 'gates', 'ready'] },
 		parked: { label: 'Blocked or stopped', stages: PARKED_STAGES },
-		done: { label: 'Finished', stages: ['merged', 'closed', 'rejected'] }
+		done: { label: 'Finished', stages: ['merged', 'observed_merged', 'closed', 'rejected'] }
 	};
 	const inGroup = (tasks: Task[]) => tasks.filter((t) => groups[group].stages?.includes(taskStage(t)) ?? true).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+    /** Link recorded standalone runs to their review instead of a contribution task. */
+    const runTaskHref = (run: ActionsRun) => run.task ? run.kind === 'review'
+        ? reviewHref({ ...run.task, pr: run.task.issue }) : taskHref(run.task) : '';
+    const diagnosticHref = (run: ActionsRun) => run.task && run.diagnostic && run.kind !== 'review'
+        ? `${issueHref(run.task)}?deployment=${encodeURIComponent(run.diagnostic.deployment)}&source=${encodeURIComponent(run.diagnostic.sourceId)}`
+        : run.task && run.turn && run.kind !== 'review' ? `${taskHref(run.task)}/turns/${run.turn}` : '';
 
 	const runTone: Record<ActionsRun['status'], Tone> = { success: 'success', failure: 'danger', in_progress: 'info', queued: 'neutral', cancelled: 'warning' };
 </script>
@@ -118,7 +125,7 @@
 										<a href={taskHref(t)}><Inline text={t.title} /></a>
 										<p class="sub">opened by {t.author} · {t.labels.join(' · ')}</p>
 									</td>
-									<td class="nowrap"><Badge meta={taskStageMeta(t)} /></td>
+									<td class="nowrap"><Badge meta={taskStageMeta(t)} />{#if t.historical}<Badge plain tone="neutral">Historical</Badge>{/if}</td>
 									<td>{#each Object.entries(t.sponsorships?.slots ?? {}) as [provider, slot]}{#if slot?.sponsor_id}<p class="sub">{provider}: @{slot.login ?? slot.sponsor_id}</p>{/if}{/each}<span class="muted">{t.sponsorships?.status ?? 'pending'}</span></td>
 									<td><TaskSignals task={t} /></td>
 									<td class="r nowrap muted">{relTime(t.updatedAt)}</td>
@@ -147,10 +154,10 @@
 										<p class="sub"><span class="mono">{pr.branch}</span> · closes #{t.issue}</p>
 									</td>
 									<td class="mono nowrap">{pr.headSha}</td>
-									<td><Badge meta={taskStageMeta(t)} /></td>
+									<td><Badge meta={taskStageMeta(t)} />{#if t.historical}<Badge plain tone="neutral">Historical</Badge>{/if}</td>
 									<td><TaskSignals task={t} /></td>
 									<td class="r nowrap mono">{#if pr.additions !== null && pr.deletions !== null}<span class="add">+{pr.additions}</span> <span class="del">−{pr.deletions}</span>{:else}<span class="muted" title="Line counts are unavailable">—</span>{/if}</td>
-									<td class="nowrap"><Badge plain tone={t.stage === 'merged' ? 'accent' : pr.ready ? 'success' : 'neutral'}>{t.stage === 'merged' ? 'Merged' : pr.ready ? 'Ready for review' : 'Draft'}</Badge></td>
+									<td class="nowrap"><Badge plain meta={pullStateMeta({ open: pr.state ? pr.state === 'open' : !['merged', 'observed_merged', 'closed'].includes(t.stage), merged: pr.state === 'merged' || ['merged', 'observed_merged'].includes(t.stage), draft: !pr.ready })} /></td>
 								</tr>
 							{/each}
 						</tbody>
@@ -163,7 +170,7 @@
             {#if retainedPulls.length}
                 <Panel flush title="Pull requests from Concurro" meta={String(retainedPulls.length)}>
                     <DataTable label="Pull requests from Concurro">
-                        <thead><tr><th class="r">#</th><th>Pull request</th><th>Head</th><th>Stage</th><th>GitHub state</th><th class="r">Updated</th></tr></thead>
+                        <thead><tr><th class="r">#</th><th>Pull request</th><th>Head</th><th>Stage</th><th>CI</th><th class="r">Changes</th><th>GitHub state</th><th class="r">Updated</th></tr></thead>
                         <tbody>
                             {#each retainedPulls as pull (pull.number)}
                                 <tr>
@@ -174,6 +181,8 @@
                                     </td>
                                     <td class="mono nowrap">{#if pull.headSha}<span title={pull.headSha}>{pull.headSha.slice(0, 7)}</span>{:else}<span class="muted">—</span>{/if}</td>
                                     <td class="nowrap">{#if pull.workflowStage}<Badge meta={reviewStageMeta(pull.workflowStage)} />{:else}<span class="muted">—</span>{/if}</td>
+                                    <td><Badge plain meta={ciMeta[pull.ci]} /></td>
+                                    <td class="r nowrap mono">{#if pull.additions !== null && pull.deletions !== null}<span class="add">+{pull.additions}</span> <span class="del">−{pull.deletions}</span>{:else}<span class="muted">—</span>{/if}</td>
                                     <td class="nowrap">{#if ['open', 'closed', 'merged'].includes(pull.state)}<Badge plain meta={pullStateMeta({ open: pull.state === 'open', draft: pull.draft, merged: pull.state === 'merged' })} />{:else}<Badge plain tone="neutral">Unknown</Badge>{/if}</td>
                                     <td class="r nowrap muted">{relTime(pull.updatedAt)}</td>
                                 </tr>
@@ -206,8 +215,8 @@
 										<a href={`https://github.com/${target.fork}/actions/runs/${run.id}`}>{run.id}</a>{#if run.attempt && run.attempt > 1}<span class="muted"> ·{run.attempt}</span>{/if}
 									</td>
 									<td class="title">
-										{#if run.task && run.turn}
-											<a href={`${taskHref(run.task)}/turns/${run.turn}`}>{run.title}</a>
+										{#if diagnosticHref(run)}
+                                            <a href={diagnosticHref(run)}>{run.title}</a>
 										{:else}
 											<span class="muted">{run.title}</span>
 										{/if}
@@ -215,7 +224,7 @@
 									</td>
 									<td><Badge tone={runTone[run.status]}>{run.status}</Badge></td>
 									<td class="mono nowrap">
-										{#if run.task}<a href={taskHref(run.task)}>{run.task.repo}#{run.task.issue}</a>{:else}<span class="muted">—</span>{/if}
+										{#if run.task}<a href={runTaskHref(run)}>{run.task.repo}#{run.task.issue}</a>{:else}<span class="muted">—</span>{/if}
 									</td>
 									<td class="r nowrap muted">{relTime(run.startedAt)}</td>
 									<td class="r nowrap">{duration(run.durationS * 1000)}</td>

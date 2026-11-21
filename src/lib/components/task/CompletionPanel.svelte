@@ -16,7 +16,7 @@
 		<dt>Merge commit</dt>
 		<dd class="mono">{completion.mergeSha}</dd>
 		<dt>Observed during</dt>
-		<dd><Badge plain meta={stageMeta[completion.observedStage]} /></dd>
+		<dd>{#if completion.observedStage}<Badge plain meta={stageMeta[completion.observedStage]} />{:else}<span class="muted">Unknown</span>{/if}</dd>
 		<dt>Handed off first</dt>
 		<dd>
 			{#if completion.handedOff}<Badge plain tone="success">Yes</Badge>{:else}<Badge plain tone="warning">No</Badge>{/if}

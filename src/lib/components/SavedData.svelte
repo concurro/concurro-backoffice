@@ -19,7 +19,7 @@
 
 {#if saved?.error}
 	<Alert tone="caution" title="Showing saved {label} data">
-		{saved.error} Saved data last verified {relTime(saved.observedAt)}.
+		{saved.error} {#if saved.observedAt}Saved data last verified {relTime(saved.observedAt)}.{:else}No complete scan has been verified yet.{/if}
 		{#snippet actions()}
 			<Button size="sm" onclick={resource.refresh} disabled={checking}>
 				{checking ? 'Checking…' : 'Check for updates'}

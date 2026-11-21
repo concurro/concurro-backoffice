@@ -119,6 +119,8 @@ export interface ChargedCalls {
 export interface Sponsorship {
     /** Nonwriters receive only their own consent, without task data or other sponsors. */
     scope?: 'own';
+    /** Availability of the verified historical credential debit ledger. */
+    usage_status?: 'available' | 'unavailable';
     /** Sanitized own transition receipts and withdrawal cutoffs. */
     history?: { transition?: string; provider?: string; reason?: string; cutoff?: number | null }[];
 
@@ -147,6 +149,11 @@ export interface Sponsorship {
     coverage?: Partial<Record<Provider, CredentialRequirement[]>>;
     pending?: string[];
     facts?: { actor_id: string; provider: Provider; command: string }[];
+}
+
+/** Personal consent/debit rows plus sources whose historical ledger is unavailable. */
+export interface SponsorshipList extends Array<IssueIntent> {
+    usageUnavailable?: { repository: string; number: number; reason: string }[];
 }
 
 /** A visible issue intent with no invented stage, budget or enrollment state. */
@@ -251,6 +258,8 @@ export interface DesignReview {
 }
 
 export interface DesignReviewGeneration {
+    /** Rust design-review pass within this generation. */
+    phase?: number;
 	generation: number;
 	planId: string;
 	/** Empty when the engine recorded no time for this generation. */
@@ -285,6 +294,8 @@ export interface ReviewRound {
 }
 
 export interface PullRequest {
+    /** Current GitHub state, independent of the workflow stage. */
+    state?: string;
 	number: number;
 	title: string;
 	branch: string;
@@ -318,7 +329,7 @@ export interface TaskCompletion {
 	mergeSha: string;
 	mergedBy?: string;
 	/** Stage the task was in when the merge was observed. */
-	observedStage: Stage;
+	observedStage?: Stage;
 	/** Whether Concurro had handed the PR off before the merge. */
 	handedOff: boolean;
 	at: string;
@@ -357,7 +368,16 @@ export interface TaskView {
 	target: Target;
 }
 
+/** Provenance of a display-only snapshot imported from the previous controller. */
+export interface HistoricalSnapshot {
+    deployment: string;
+    observedAt: string;
+    provenance: Record<string, unknown>;
+}
+
 export interface Task {
+    /** Historical evidence is displayed without offering live task commands. */
+    historical?: HistoricalSnapshot;
 	/** Stable Rust task identity for versioned read-model detail routes. */
 	id?: string;
 	/** Checkpoint and issue revision used to separate cached phase responses. */
@@ -438,6 +458,8 @@ export interface TurnRuns {
 }
 
 export interface Turn {
+    /** Original retained harness session identity for an imported Python turn. */
+    session?: { scope: string; turn: number } | null;
 	/** Exchange turn ID (live data only). */
 	id?: string;
 	n: number;
@@ -616,6 +638,10 @@ export interface ActivityItem {
 
 /** One GitHub Actions run, with the task and turns the service recorded for it. */
 export interface ActionsRun {
+    /** The source task kind chooses an issue task or standalone review link. */
+    kind?: 'contribution' | 'review';
+    /** Original imported turn identity for a stable diagnostic link. */
+    diagnostic?: { deployment: string; sourceId: string };
 	id: number;
 	/** The attempt shown: the one that served the turns, which is always 1 for an attributed run. */
 	attempt?: number;
@@ -645,7 +671,9 @@ export interface ReviewSummary {
 	branch: string;
 	/** Abbreviated to 7 characters. */
 	headSha: string;
-	ci: Exclude<CiStatus, 'unknown'>;
+	ci: CiStatus;
+    additions?: number | null;
+    deletions?: number | null;
 	updatedAt: string;
 }
 
@@ -661,6 +689,10 @@ export interface ReviewSnapshot {
 
 /** The pull request as GitHub last reported it, which a finished round never covers. */
 export interface ReviewObserved {
+    /** Current check/diff evidence; missing reads remain unknown. */
+    ci?: CiStatus;
+    additions?: number | null;
+    deletions?: number | null;
 	head: string;
 	baseRef: string;
 	baseTip: string;
@@ -721,6 +753,8 @@ export interface Report extends ReportSummary {
 
 /** A standalone review of an existing upstream pull request. */
 export interface ReviewTask {
+    /** Frozen legacy review evidence, separate from current controller work. */
+    historical?: HistoricalSnapshot;
 	kind: 'standalone_pr_review';
 	owner: string;
 	repo: string;
@@ -767,6 +801,10 @@ export interface Overview {
 
 /** GitHub PR metadata retained independently of a current Concurro task. */
 export interface IndexedPullRequest {
+    /** Head check rollup and diff counts; absent reads remain unknown. */
+    ci: CiStatus;
+    additions: number | null;
+    deletions: number | null;
 	/** Source issue identified by the Concurro task branch, when present in the issue index. */
 	issue?: IssueRef;
 	/** Source issue workflow stage; absence does not imply readiness. */
@@ -780,6 +818,7 @@ export interface IndexedPullRequest {
 	/** Retained source and destination branch names and full head commit. */
 	branch: string;
 	baseBranch: string;
+    baseSha: string;
 	headSha: string;
 	/** GitHub's last update time, or the index source time. */
 	updatedAt: string;

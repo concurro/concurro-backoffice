@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { MessageSquareWarning, UsersRound } from 'lucide-svelte';
-	import { ciMeta, openFindings, type IconType } from '#lib/meta.ts';
+	import { ciMeta, currentReviewRound, openFindings, type IconType } from '#lib/meta.ts';
 	import type { Task } from '#lib/types.ts';
 	import Badge from './Badge.svelte';
 
 	/** Concurro review signals for a task row: reviewer approvals, open findings, CI. */
 	let { task }: { task: Task } = $props();
 
-	const round = $derived(task.rounds.at(-1));
+	const round = $derived(currentReviewRound(task));
 	const design = $derived(task.designReview.at(-1));
 	const votes = $derived(round?.votes ?? (task.atStage === 'plan_qc' || task.stage === 'planned' ? design?.reviews : undefined));
 	const approvals = $derived(votes?.filter((v) => v.verdict === 'approve').length ?? 0);

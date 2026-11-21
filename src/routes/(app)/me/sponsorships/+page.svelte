@@ -9,14 +9,14 @@
 	import Skeleton from '#lib/components/Skeleton.svelte';
 	import { issueHref, taskHref } from '#lib/format.ts';
 	import { PROVIDERS, providerFunding, providerName, type ProviderFunding } from '#lib/funding.ts';
-	import type { IssueIntent } from '#lib/types.ts';
+	import type { IssueIntent, SponsorshipList } from '#lib/types.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 	const me = $derived(session.me.id ? String(session.me.id) : '');
 	const href = (item: IssueIntent) => ('stage' in item ? taskHref(item) : issueHref(item));
 	const label = (row: ProviderFunding) =>
-		row.payer ? { me: 'You', org: 'Organization', other: `@${row.sponsor}`, none: 'No one' }[row.payer] : '—';
+		row.payer ? { me: 'You', org: 'Organization', other: `@${row.sponsor}`, none: 'No one' }[row.payer] : row.mine ? 'Funding unknown' : row.pending ? '—' : 'Not recorded';
 	const chargedToMe = (item: IssueIntent) =>
 		(item.sponsorships?.charged_calls ?? []).filter((row) => row.kind === 'contributed' && row.sponsor === me).reduce((sum, row) => sum + row.calls, 0);
 </script>
@@ -24,6 +24,9 @@
 <svelte:head><title>My sponsorships · Concurro</title></svelte:head>
 <PageHeader title="My sponsorships" subtitle="Issues where you pay or have paid for model calls with your own credentials." />
 {#await data.result}<Skeleton rows={6} />{:then issues}
+    {#if (issues as SponsorshipList).usageUnavailable?.length}
+        <p role="status">Historical billing is unavailable for {(issues as SponsorshipList).usageUnavailable?.length} retained source snapshots: their verified checkpoints did not retain credential debit evidence.</p>
+    {/if}
 	{#if issues.length}
 		<Panel flush>
 			<table>

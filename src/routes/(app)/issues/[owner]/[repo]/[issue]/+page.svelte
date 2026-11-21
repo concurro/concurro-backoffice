@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { page } from '$app/state';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import FundingAudit from '#lib/components/FundingAudit.svelte';
     import ProviderSponsorship from '#lib/components/ProviderSponsorship.svelte';
@@ -13,6 +14,11 @@
     let { data }: PageProps = $props();
     let selected = $state('');
     let transcript = $state<Promise<ReadTranscriptLine[]> | null>(null);
+    $effect(() => {
+        const deployment = page.url.searchParams.get('deployment');
+        const source = page.url.searchParams.get('source');
+        if (deployment && source) openTurn(deployment, source);
+    });
 	/** Open an imported turn's writer-scoped archive in the existing issue view. */
 	function openTurn(deployment: string, sourceId: string) {
 		selected = `${deployment}:${sourceId}`;
