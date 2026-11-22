@@ -17,7 +17,7 @@
 	<summary>
 		<span class="chev"><ChevronRight size={14} aria-hidden="true" /></span>
 		<span class="title" class:mono>{title}</span>
-		{#if meta}<span class="meta num">{meta}</span>{/if}
+		{#if meta}<span class="meta num" title={meta}>{meta}</span>{/if}
 	</summary>
 	<div class="body">{@render children()}</div>
 </details>
@@ -73,7 +73,10 @@
 		color: var(--tone-fg);
 	}
 	.meta {
+		min-width: 0;
 		margin-left: auto;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		color: var(--text-3);
 		font-size: var(--fs-xs);
 		font-weight: var(--fw-regular);

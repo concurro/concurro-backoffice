@@ -238,16 +238,24 @@
 		display: flex;
 		justify-content: space-between;
 		gap: var(--s-2);
+		min-width: 0;
 	}
 	.agent {
+		min-width: 0;
 		font-weight: var(--fw-medium);
+		overflow-wrap: anywhere;
 	}
 	.sub {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0 var(--s-2);
+		min-width: 0;
 		color: var(--text-3);
 		font-size: var(--fs-xs);
+	}
+	.sub span {
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 	.detail {
 		min-width: 0;
