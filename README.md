@@ -5,8 +5,9 @@ provider credentials, a helicopter view of targets, issues and pull requests, ta
 and run diagnostics. The planned API surface is in Concurro's
 [backoffice API proposal](https://github.com/concurro/concurro/blob/main/docs/proposals/backoffice-api.md).
 
-It talks to the backoffice API in [`concurro/backoffice`](https://github.com/concurro/concurro/tree/main/backoffice)
-and is served beside it at `https://<host>/concurro/`. With `VITE_CONCURRO_DATA=mock` it runs on the original
+It uses the Rust accounts service for sign-in, commands and credentials, and the Rust read API
+for `/api/v2` views. The static web image is served at `https://<host>/concurro/`.
+With `VITE_CONCURRO_DATA=mock` it runs on the original
 in-browser fixtures instead, with no backend (commands and credential changes stay local; a reload
 resets them).
 
@@ -27,7 +28,7 @@ Commands and account changes clear the cache. Each failed section has its own re
 
 ## Live updates
 
-The app shell keeps one `EventSource` open on `/api/events` (`src/lib/api/events.ts`). Each
+The app shell keeps one `EventSource` open on `/api/v2/events` (`src/lib/api/events.ts`). Each
 event names what changed; `src/lib/api/changes.ts` maps it to the cached reads it outdates:
 a task's progress to the overview and that task's summary, a list change to the overview and
 the target pages concerned, a runs change to those targets' runs, and a change of how current
@@ -41,21 +42,31 @@ Fixture mode has no stream: its commands apply the same change in the browser.
 The summary retains current-plan identity and phase-presence metadata, so the stepper and
 commands do not depend on historical bodies. Revision changes refresh the summary before
 new phase data is displayed. CI and diff counts remain unavailable until their reads finish.
-This web version requires the API's `/sections/{section}` endpoint; deploy the API first.
+The read API and accounts service must be deployed together at the Phase 4 cutover.
 
 ## Run
 
 ```bash
 npm install
 npm run dev:mock   # fixtures, no backend
-npm run dev        # proxies /concurro/api and /concurro/auth to the backoffice API
+npm run dev        # set CONCURRO_API to a local edge-equivalent proxy
 ```
 
-`npm run dev` expects the backoffice API at `http://127.0.0.1:8788` (override with `CONCURRO_API`).
+`npm run dev` keeps the pre-cutover `127.0.0.1:8788` proxy default; for live Phase 4
+development, set `CONCURRO_API` to a local proxy that routes `/api/v2` to the read API
+and `/api/*` and `/auth/*` to accounts. The production edge does this routing.
 The app is served under `/concurro`; `CONCURRO_BASE=` serves it at the root.
 
 `npm test` checks navigation-cache and live-update behavior. `npm run check` type-checks the project. `npm run build` produces the static build;
 `npm run build:mock` builds the fixture version.
+
+`npm run test:browser` rebuilds the production frontend and runs the Phase 4 B1–B5
+Playwright suite. Set `CONCURRO_SERVICE_REPO` to the backend checkout under test;
+the harness runs `cargo build --locked -p concurro-accounts` there before starting
+the current binary. The suite also needs Rust/Cargo, Docker, PostgreSQL client
+`pg_isready`, and a locally installed Playwright Chromium browser. It starts
+disposable PostgreSQL and fake GitHub, task, vault and
+read endpoints, then cleans them up. It performs no live GitHub or vault writes.
 
 ## Release
 
@@ -87,8 +98,8 @@ issue number, e.g. `/tasks/example-org/ledger-core/1`, shows the error state.
 
 `⌘K` opens the command palette, including loaded issues that have not become tasks. The user menu holds the theme toggle (light, dark, system).
 
-The Runner tab loads the selected turn's real Actions run attempts and jobs from the backoffice
-API at `/turns/{turn-id}/runs`. Run details remain unavailable if that endpoint is absent. Historical
+The Runner tab loads the selected turn's real Actions run attempts and jobs from the
+read API at `/api/v2` routes. Run details remain unavailable if that endpoint is absent. Historical
 dispatches are distinguished from confirmed runner assignments. Missing run history, job
 details, token counts and incomplete token totals display as unavailable; a successful turn
 does not imply that its shared workflow job has ended. Token metering awaits the provider

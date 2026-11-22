@@ -10,9 +10,11 @@
 		"build": "vite build",
 		"build:mock": "VITE_CONCURRO_DATA=mock vite build",
 		"preview": "vite preview",
-		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"test:browser": "npm run build && playwright test tests/browser/phase4.spec.mjs"
 	},
 	"devDependencies": {
+		"@playwright/test": "1.58.2",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
