@@ -285,10 +285,11 @@ export function taskFromRead(source: ReadTask, detail?: ReadTaskDetail): Task {
 	const intake = array(history.attempts).filter((item) => item.operation === 'intake' && object(item.report).accepted === true)
 		.map((item) => {
 			const report = object(object(item.report).raw_report);
+			const remarks = report.remarks ?? report.concerns;
 			return {
 				agent: string(item.id), profile: '', decision: string(report.decision) as Task['intake'][number]['decision'],
 				risk: string(report.risk), rationale: string(report.rationale),
-				concerns: Array.isArray(report.concerns) ? report.concerns.map(string) : [], at: string(item.admitted_at)
+				remarks: Array.isArray(remarks) ? remarks.map(string) : [], at: string(item.admitted_at)
 			};
 		});
 	const designReview = array(history.design).map((batch) => ({

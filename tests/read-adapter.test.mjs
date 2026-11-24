@@ -363,3 +363,16 @@ test('reviewer badges and readiness share the current-head round selector', asyn
     task.rounds.push({ headSha: 'd'.repeat(40), votes: [{ verdict: 'pending' }] });
     assert.equal(currentReviewRound(task), task.rounds[1]);
 });
+
+/** Intake remarks stay visible for current and historical report spellings. */
+test('intake reports expose remarks and preserve historical concerns', () => {
+    const source = { id: 'task', repository: 'acme/issues', issue_number: 26, stage: 'plan', revision: 2 };
+    for (const field of ['remarks', 'concerns']) {
+        const task = taskFromRead(source, { records: [], history: { attempts: [{
+            id: 'intake-turn', operation: 'intake', report: { accepted: true, raw_report: {
+                decision: 'proceed', rationale: 'Fits', [field]: ['Check stream callers.']
+            } }
+        }] } });
+        assert.deepEqual(task.intake[0].remarks, ['Check stream callers.']);
+    }
+});

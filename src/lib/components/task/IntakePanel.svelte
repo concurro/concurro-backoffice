@@ -35,10 +35,10 @@
 			</summary>
 			<div class="body">
 				{#if r.rationale}<p><Inline text={r.rationale} /></p>{/if}
-				{#if r.concerns.length}
-					<h3>Concerns for planning</h3>
+				{#if r.remarks.length}
+					<h3>Remarks for planning</h3>
 					<ul>
-						{#each r.concerns as concern}<li><Inline text={concern} /></li>{/each}
+						{#each r.remarks as remark}<li><Inline text={remark} /></li>{/each}
 					</ul>
 				{/if}
 			</div>

@@ -69,14 +69,14 @@ You cannot dispose of findings raised by another reviewer. Vote approve only whe
 const schema: Record<Role, string> = {
 	triage: `{
   "type": "object",
-  "required": ["decision", "headline", "rationale", "risk", "questions", "concerns", "scope"],
+  "required": ["decision", "headline", "rationale", "risk", "questions", "remarks", "scope"],
   "properties": {
     "decision": { "enum": ["proceed", "clarify", "reject", "escalate"] },
     "headline": { "type": "string" },
     "rationale": { "type": "string" },
     "risk": { "enum": ["low", "medium", "high"] },
     "questions": { "type": "array", "items": { "type": "string" } },
-    "concerns": { "type": "array", "items": { "type": "string" } },
+    "remarks": { "type": "array", "items": { "type": "string" } },
     "scope": {
       "type": "object",
       "required": ["goal_ids", "fit", "conflicts"]
@@ -519,7 +519,7 @@ const responses: Record<Role, string> = {
   "rationale": "The validator accepts mixed-currency postings when each currency has exactly one leg (src/posting.rs:126). The expected behaviour is stated and testable. Scope is one module plus tests.",
   "risk": "medium",
   "questions": [],
-  "concerns": ["Existing ledgers may already contain mixed-currency postings without a rate."],
+  "remarks": ["Existing ledgers may already contain mixed-currency postings without a rate."],
   "scope": {
     "goal_ids": ["G-CORRECTNESS"],
     "fit": "Tightens posting validation, which the charter lists under correctness.",

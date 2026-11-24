@@ -253,13 +253,13 @@ const heroFindings: Finding[] = [
 ];
 
 /** One triage assessment, `minutesAgo` before now. */
-const triage = (minutesAgo: number, rationale: string, concerns: string[] = [], decision: IntakeDecision = 'proceed', risk = 'medium'): IntakeRound => ({
+const triage = (minutesAgo: number, rationale: string, remarks: string[] = [], decision: IntakeDecision = 'proceed', risk = 'medium'): IntakeRound => ({
 	agent: 'triage',
 	profile: 'claude-sonnet-5-5 · high',
 	decision,
 	risk,
 	rationale,
-	concerns,
+	remarks,
 	at: ago(minutesAgo)
 });
 

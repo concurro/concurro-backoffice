@@ -232,14 +232,14 @@ export type PrVerdict = 'approve' | 'changes_requested' | 'reopen';
 export type IntakeDecision = 'proceed' | 'clarify' | 'reject' | 'escalate';
 export type Verdict = IntakeDecision | DesignDecision | PrVerdict | 'pending';
 
-/** One recorded triage assessment; only the current one carries its concerns. */
+/** One recorded triage assessment with its advisory remarks. */
 export interface IntakeRound {
 	agent: string;
 	profile: string;
 	decision: IntakeDecision;
 	risk: string;
 	rationale: string;
-	concerns: string[];
+	remarks: string[];
 	at: string;
 }
 
