@@ -21,7 +21,7 @@ export type Stage =
 
 export type Mode = 'manual' | 'autonomous';
 export type Role = 'triage' | 'planner' | 'plan_reviewer' | 'implementer' | 'pr_reviewer';
-export type Provider = 'anthropic' | 'openai';
+export type Provider = 'anthropic' | 'openai' | 'google';
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'accent';
 export type AlertTone = 'note' | 'tip' | 'warning' | 'caution';
 export type CiStatus = 'passing' | 'failing' | 'pending' | 'none' | 'unknown';
@@ -491,7 +491,9 @@ export type CredentialTypeId =
 	| 'anthropic_api'
 	| 'claude_subscription'
 	| 'openai_api'
-	| 'chatgpt_subscription';
+	| 'chatgpt_subscription'
+	| 'gemini_api'
+	| 'antigravity_subscription';
 /** Stored state of an entry's current token; `valid` never claims the provider accepted it. */
 export type CredentialStatus = 'valid' | 'invalid' | 'expired' | 'revoked';
 
@@ -558,6 +560,8 @@ export interface CredentialType {
 	label: string;
 	/** Whether the token is stored with a supplied account ID. */
 	accountId: boolean;
+	/** Connect through Sponsor and the provider’s login tooling. */
+	relayOnly?: boolean;
 }
 
 /** `GET /api/me/credentials`. */

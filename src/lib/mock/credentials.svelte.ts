@@ -1,11 +1,14 @@
 import type { CredentialEntry, CredentialListing, CredentialPolicy, CredentialSecret, CredentialType, CredentialTypeId, Provider, RelayLive, RelayOverview, RelayPending } from '#lib/types.ts';
+import { entryRoute, ROUTES } from '#lib/relays.ts';
 import { ago, D, H } from './time';
 
 const types: CredentialType[] = [
 	{ id: 'anthropic_api', provider: 'anthropic', kind: 'api_key', label: 'Anthropic API key', accountId: false },
 	{ id: 'claude_subscription', provider: 'anthropic', kind: 'subscription', label: 'Claude subscription', accountId: false },
 	{ id: 'openai_api', provider: 'openai', kind: 'api_key', label: 'OpenAI API key', accountId: false },
-	{ id: 'chatgpt_subscription', provider: 'openai', kind: 'subscription', label: 'ChatGPT subscription', accountId: true }
+	{ id: 'chatgpt_subscription', provider: 'openai', kind: 'subscription', label: 'ChatGPT subscription', accountId: true },
+	{ id: 'gemini_api', provider: 'google', kind: 'api_key', label: 'Gemini API key', accountId: false },
+	{ id: 'antigravity_subscription', provider: 'google', kind: 'subscription', label: 'Antigravity subscription', accountId: false, relayOnly: true }
 ];
 
 let seq = 0;
@@ -34,6 +37,10 @@ const listing: CredentialListing = $state({
 			entry('openai_api', 'Work API key', { roles: ['triage'], lastUpdated: ago(5 * H), lastUsed: ago(5 * H) }),
 			entry('chatgpt_subscription', 'ChatGPT Plus', { lastUsed: null }),
 			entry('chatgpt_subscription', 'Studio Sponsor', { custody: 'relay', relay: 'relay-mock-studio', version: 2, fingerprint: 'relay:5f1c09ab', roles: ['implementer'], accountLabel: null })
+		] },
+		{ provider: 'google', label: 'Google', revision: 1, entries: [
+			entry('gemini_api', 'Gemini API key'),
+			entry('antigravity_subscription', 'Studio Sponsor', { custody: 'relay', relay: 'relay-mock-studio', version: 2, fingerprint: 'relay:5f1c09ab' })
 		] }
 	],
 	types,
@@ -70,10 +77,11 @@ export function relays(): RelayOverview {
 	};
 }
 
-/** Routes a synthetic code registered: a code ending in C registers Claude, G ChatGPT, anything else both. */
+/** Routes a synthetic code registered: a code ending in C registers Claude, G ChatGPT, V Antigravity, anything else all three providers. */
 function registered(code: string): string[] {
 	if (!/^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/.test(code)) throw new Refused(404, 'unknown or expired code');
-	return code.endsWith('C') ? ['claude-subscription'] : code.endsWith('G') ? ['chatgpt-subscription'] : ['chatgpt-subscription', 'claude-subscription'];
+	if (code.endsWith('V')) return ['antigravity-subscription'];
+	return code.endsWith('C') ? ['claude-subscription'] : code.endsWith('G') ? ['chatgpt-subscription'] : ['antigravity-subscription', 'chatgpt-subscription', 'claude-subscription'];
 }
 
 /** What a synthetic code registered, as the lookup API answers. */
@@ -104,6 +112,7 @@ function changed(target: CredentialEntry, fields: Partial<CredentialEntry>): Cre
 }
 
 function store(target: CredentialEntry, secret: CredentialSecret) {
+	if (types.find((type) => type.id === target.type)?.relayOnly) throw new Refused(422, 'Connect Antigravity through Sponsor using its agy login.');
 	if (!secret.secret.trim()) throw new Refused(422, 'Enter a credential.');
 	if (target.type === 'chatgpt_subscription' && !secret.account_id?.trim()) throw new Refused(422, 'Enter the ChatGPT account ID.');
 	Object.assign(target, { status: 'valid', statusReason: 'stored', fingerprint: `sha256:mock-${secret.secret.length}`, lastUpdated: now(), expiresAt: null, expiryKnown: false });
@@ -123,11 +132,11 @@ export function add(type: CredentialTypeId, policy: CredentialPolicy, secret: Cr
 /** Add a synthetic Sponsor entry to each selected subscription list. */
 export function addRelay(code: string, routes: string[], policy: CredentialPolicy): { entries: Record<string, CredentialEntry> } {
 	if (!/^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/.test(code)) throw new Refused(422, 'Enter the code shown by Sponsor.');
-	if (!routes.length || routes.some((route) => !['claude-subscription', 'chatgpt-subscription'].includes(route)) || new Set(routes).size !== routes.length)
+	if (!routes.length || routes.some((route) => !ROUTES.includes(route)) || new Set(routes).size !== routes.length)
 		throw new Refused(422, 'Select the routes shown by Sponsor.');
 	const entries: Record<string, CredentialEntry> = {};
 	for (const route of routes) {
-		const type = route === 'claude-subscription' ? 'claude_subscription' : 'chatgpt_subscription';
+		const type = types.find((type) => type.id.replaceAll('_', '-') === route)!.id;
 		const created = entry(type, policy.name, { ...policy, custody: 'relay', relay: `relay-mock-${code}`, lastUsed: null, accountLabel: null });
 		group(created.provider).entries.push(created);
 		group(created.provider).revision += 1;
@@ -151,7 +160,7 @@ export function replace(id: string, revision: number, secret: CredentialSecret):
 export function replaceDevice(entries: { id: string; revision: number }[], code: string): { entries: Record<string, CredentialEntry> } {
 	const routes = registered(code);
 	const targets = entries.map((item) => current(item.id, item.revision));
-	const route = (target: CredentialEntry) => (target.type === 'claude_subscription' ? 'claude-subscription' : 'chatgpt-subscription');
+	const route = (target: CredentialEntry) => entryRoute(target) ?? '';
 	if (targets.map(route).toSorted().join() !== routes.join()) throw new Refused(409, 'relay approval unavailable');
 	const relay = `relay-mock-${++seq}`;
 	return { entries: Object.fromEntries(targets.map((target) => [route(target), changed(target, {

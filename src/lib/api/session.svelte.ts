@@ -31,7 +31,7 @@ export function profile(name: string): ModelProfile {
 	return (
 		session.profiles[name] ?? {
 			name,
-			provider: /claude|opus|sonnet|haiku|anthropic/i.test(name) ? 'anthropic' : 'openai',
+			provider: /claude|opus|sonnet|haiku|anthropic/i.test(name) ? 'anthropic' : /gemini|google|agy|antigravity/i.test(name) ? 'google' : 'openai',
 			model: name,
 			effort: ''
 		}

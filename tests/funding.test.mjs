@@ -22,7 +22,7 @@ test('per-provider mock funding keeps consent, immutable usage and withdrawal hi
     const charged = JSON.stringify(issue.sponsorships.charged_calls);
     runCommand(issue, 'funding', 'openai personal');
     assert.equal(issue.sponsorships.funding, 'mixed');
-    assert.deepEqual(issue.sponsorships.provider_funding, { openai: 'contributed', anthropic: 'org' });
+    assert.deepEqual(issue.sponsorships.provider_funding, { openai: 'contributed', anthropic: 'org', google: 'org' });
     assert.equal(issue.sponsorships.slots.openai.sponsor_id, '42');
     assert.deepEqual(issue.sponsorships.slots.anthropic, oldAnthropic);
     runCommand(issue, 'funding', 'openai org');
@@ -58,4 +58,17 @@ test('a mock review takes stop, resume and funding by pull request number, and n
     assert.equal(review.sponsorships.provider_funding.openai, 'contributed');
     assert.throws(() => runCommand(ref, 'stop'), /not visible/);
     assert.throws(() => runReviewCommand({ ...ref, issue: 10 }, 'stop'), /not visible/);
+});
+
+/** Google consent follows the same prospective funding and withdrawal flow. */
+test('Google funding and consent remain independent', () => {
+    const issue = store.issues[0];
+    runCommand(issue, 'funding', 'google personal');
+    assert.equal(issue.sponsorships.provider_funding.google, 'contributed');
+    assert.equal(issue.sponsorships.slots.google.sponsor_id, '42');
+    runCommand(issue, 'withdraw', 'google');
+    assert.equal(issue.sponsorships.slots.google.status, 'withdrawn');
+    assert.equal(issue.sponsorships.provider_funding.google, 'contributed');
+    runCommand(issue, 'funding', 'google org');
+    assert.equal(issue.sponsorships.provider_funding.google, 'org');
 });

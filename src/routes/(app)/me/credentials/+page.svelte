@@ -329,7 +329,7 @@
 				<label>Type
 					<select bind:value={form.type} onchange={() => { form.profiles = []; }}>
 						{#each listing.providers as list (list.provider)}
-							<optgroup label={list.label}>{#each listing.types.filter((type) => type.provider === list.provider) as type (type.id)}<option value={type.id}>{type.label}</option>{/each}</optgroup>
+							<optgroup label={list.label}>{#each listing.types.filter((type) => type.provider === list.provider && !type.relayOnly) as type (type.id)}<option value={type.id}>{type.label}</option>{/each}</optgroup>
 						{/each}
 					</select>
 				</label>

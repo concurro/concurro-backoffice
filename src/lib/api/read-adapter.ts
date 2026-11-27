@@ -71,7 +71,7 @@ export function sponsorshipFromRead(records: { entity: string; body: Record<stri
 		})),
 		facts: facts.map((record) => ({
 			actor_id: String(object(object(record.body.fact).actor).id ?? ''),
-			provider: string(record.body.provider) as 'anthropic' | 'openai',
+			provider: string(record.body.provider) as 'anthropic' | 'openai' | 'google',
 			command: action(record)
 		}))
 	};
@@ -93,7 +93,7 @@ export function sponsorshipsFromRead(page: { facts: { entity: string; repository
         const facts = page.facts.filter((fact) => `${fact.repository}#${fact.number}` === key);
         const projection: Sponsorship = sponsorshipFromRead(facts) ?? { status: 'unknown', slots: {}, scope: 'own' };
         projection.charged_calls = (page.charged_calls ?? []).filter((row) => `${row.repository}#${row.number}` === key).map((row) => ({
-            id: row.id || `${key}:${row.provider}`, profile: row.profile, route: row.route, version: row.version, kind: 'contributed', provider: row.provider as 'openai' | 'anthropic', sponsor: row.sponsor, calls: row.calls
+            id: row.id || `${key}:${row.provider}`, profile: row.profile, route: row.route, version: row.version, kind: 'contributed', provider: row.provider as 'openai' | 'anthropic' | 'google', sponsor: row.sponsor, calls: row.calls
         }));
         issue.sponsorships = projection;
     }

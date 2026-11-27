@@ -6,8 +6,9 @@ import { compileModule } from 'svelte/compiler';
 import ts from 'typescript';
 
 const source = await readFile(new URL('../src/lib/mock/credentials.svelte.ts', import.meta.url), 'utf8');
+const dependencies = await readFile(new URL('../src/lib/relays.ts', import.meta.url), 'utf8');
 const fixture = `const H = 60, D = 24 * H; const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();`;
-const javascript = ts.transpileModule(fixture + source.replace(/^import .*;$/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext } }).outputText;
+const javascript = ts.transpileModule(fixture + dependencies.replace(/^import .*;$/gm, '') + source.replace(/^import .*;$/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext } }).outputText;
 const { js } = compileModule(javascript, { filename: 'credentials.svelte.js', generate: 'client' });
 const output = new URL('../.svelte-kit/credentials-test.mjs', import.meta.url);
 await mkdir(new URL('../.svelte-kit/', import.meta.url), { recursive: true });
@@ -77,6 +78,7 @@ test('Sponsor approval adds only selected routes, with both routes in one result
         assert.deepEqual(read().providers.map((list) => list.entries.length), [
             before[0] + Number(routes.includes('claude-subscription')),
             before[1] + Number(routes.includes('chatgpt-subscription')),
+            before[2] + Number(routes.includes('antigravity-subscription')),
         ]);
         assert.ok(Object.values(result.entries).every((entry) => entry.custody === 'relay'));
     }
@@ -91,13 +93,13 @@ test('concurrent sessions of one approval in the same second have distinct lease
 });
 
 test('a looked-up code names its exact routes, and one code replaces a paired device in place', () => {
-    assert.deepEqual(pending('BCDF-GHJK').routes, ['chatgpt-subscription', 'claude-subscription']);
+    assert.deepEqual(pending('BCDF-GHJK').routes, ['antigravity-subscription', 'chatgpt-subscription', 'claude-subscription']);
     assert.deepEqual(pending('BCDF-GHJC').routes, ['claude-subscription']);
     assert.throws(() => pending('BCDF'), refused(404));
     const studio = () => read().providers.flatMap((list) => list.entries).filter((entry) => entry.relay === 'relay-mock-studio');
     const before = studio();
     const positions = read().providers.map((list) => list.entries.map((entry) => entry.id));
-    // A code registering only Claude cannot replace both entries; a stale revision is refused.
+    // A code registering only Claude cannot replace all three entries; a stale revision is refused.
     assert.throws(() => replaceDevice(before.map(({ id, revision }) => ({ id, revision })), 'BCDF-GHJC'), refused(409));
     assert.throws(() => replaceDevice(before.map(({ id, revision }) => ({ id, revision: revision - 1 })), 'BCDF-GHJK'), refused(409));
     const result = replaceDevice(before.map(({ id, revision }) => ({ id, revision })), 'BCDF-GHJK');
@@ -110,4 +112,13 @@ test('a looked-up code names its exact routes, and one code replaces a paired de
     // The new device is approved, not connected: live status lists only devices with links.
     assert.ok(!relays().relays.some((item) => item.relay === after[0].relay));
     assert.ok(relays().relays.every((item) => item.relay !== 'relay-mock-studio'));
+});
+
+/** Google API keys and provider-owned subscription logins have distinct onboarding. */
+test('Google API keys use token forms and Antigravity uses Sponsor approval', () => {
+    assert.throws(() => add('antigravity_subscription', { name: 'Agy', roles: [], profiles: [] }, { secret: 'synthetic' }), refused(422));
+    const result = addRelay('BCDF-GHJV', ['antigravity-subscription'], { name: 'Google Sponsor', roles: [], profiles: [] });
+    assert.equal(result.entries['antigravity-subscription'].provider, 'google');
+    assert.equal(result.entries['antigravity-subscription'].custody, 'relay');
+    assert.deepEqual(pending('BCDF-GHJV').routes, ['antigravity-subscription']);
 });

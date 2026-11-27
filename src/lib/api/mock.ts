@@ -127,7 +127,7 @@ export const actions = {
 	/** Simulate approval in each selected provider list. */
 	addRelay: async (code: string, routes: string[], policy: CredentialPolicy) => {
 		const result = credentials.addRelay(code, routes, policy);
-		for (const route of routes) credentialsChanged(route === 'claude-subscription' ? 'anthropic' : 'openai');
+		for (const entry of Object.values(result.entries)) credentialsChanged(entry.provider);
 		return result;
 	},
 	editCredential: async (entry: CredentialEntry, changes: Partial<CredentialPolicy & { enabled: boolean }>) =>

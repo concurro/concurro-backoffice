@@ -5,7 +5,7 @@ import type { Command, IssueIntent, IssueRef, Provider, ReviewCommand, Sponsorsh
 
 /** In-browser mock state. Mutations stay local; nothing leaves the page. */
 for (const task of tasks) {
-    task.sponsorships = { funding: 'org', provider_funding: { openai: 'org', anthropic: 'org' }, status: 'confirmed', slots: {
+    task.sponsorships = { funding: 'org', provider_funding: { openai: 'org', anthropic: 'org', google: 'org' }, status: 'confirmed', slots: {
         openai: { sponsor_id: task.sponsor === ME ? String(MOCK_ACTOR_ID) : '84', login: task.sponsor || 'jvoss', status: 'active', epoch: 1 },
         anthropic: { sponsor_id: '84', login: 'jvoss', status: 'active', epoch: 1 }
     }};
@@ -14,7 +14,7 @@ for (const task of tasks) {
     task.sponsorships.charged_calls = [{ id: 'mock-org-' + task.issue, kind: 'org', provider: null, calls: task.budgets.modelCalls.used }];
     if (task.paused) {
         task.sponsorships.funding = 'mixed';
-        task.sponsorships.provider_funding = { openai: 'contributed', anthropic: 'org' };
+        task.sponsorships.provider_funding = { openai: 'contributed', anthropic: 'org', google: 'org' };
         task.sponsorships.task_stage = task.paused;
         const requirements = targets.find((target) => target.owner === task.owner && target.repo === task.repo)?.credentialRequirements ?? [];
         const paused = requirements.find((r) => r.provider === 'openai' && r.role === 'implementer') ?? requirements.find((r) => r.provider === 'openai');
@@ -45,7 +45,7 @@ for (const task of tasks) {
         task.alert = { tone: 'caution', title: 'Awaiting credentials', body: task.sponsorships.recovery.eligible ? 'Every matching credential failed. Add, enable, reorder or replace a credential and the paused call is selected again after consent, authority and budget are checked. There is no organization fallback.' : 'This pause requires writer action. There is no organization fallback.' };
     }
 }
-export const store = $state({ tasks, reviews, issues: [{ owner: 'example-org', repo: 'ledger-core', issue: 501, title: 'Pre-enrollment sponsorship', author: 'jvoss', labels: [], updatedAt: new Date().toISOString(), sponsorships: { funding: 'org', provider_funding: { openai: 'org', anthropic: 'org' }, status: 'confirmed', slots: { anthropic: { sponsor_id: '84', login: 'jvoss', status: 'active' } } } } as IssueIntent] });
+export const store = $state({ tasks, reviews, issues: [{ owner: 'example-org', repo: 'ledger-core', issue: 501, title: 'Pre-enrollment sponsorship', author: 'jvoss', labels: [], updatedAt: new Date().toISOString(), sponsorships: { funding: 'org', provider_funding: { openai: 'org', anthropic: 'org', google: 'org' }, status: 'confirmed', slots: { anthropic: { sponsor_id: '84', login: 'jvoss', status: 'active' } } } } as IssueIntent] });
 
 let seq = 0;
 const now = () => new Date().toISOString();
@@ -68,23 +68,23 @@ const isSponsorship = (command: Command): command is SponsorshipCommand => ['fun
 function sponsorshipCommand(item: { sponsorships?: Sponsorship }, command: SponsorshipCommand, arg: string): string {
     if (command === 'funding') {
         const [provider, funding] = arg.split(' ');
-        if (!['openai', 'anthropic'].includes(provider) || !['org', 'personal'].includes(funding)) throw new Error('Unknown provider funding selection.');
+        if (!['openai', 'anthropic', 'google'].includes(provider) || !['org', 'personal'].includes(funding)) throw new Error('Unknown provider funding selection.');
         item.sponsorships ??= { funding: 'org', status: 'confirmed', slots: {} };
         const projection = item.sponsorships;
-        projection.provider_funding ??= { openai: projection.funding === 'contributed' ? 'contributed' : 'org', anthropic: projection.funding === 'contributed' ? 'contributed' : 'org' };
+        projection.provider_funding ??= { openai: projection.funding === 'contributed' ? 'contributed' : 'org', anthropic: projection.funding === 'contributed' ? 'contributed' : 'org', google: projection.funding === 'contributed' ? 'contributed' : 'org' };
         projection.facts ??= [];
         projection.facts.push({ actor_id: String(MOCK_ACTOR_ID), provider: provider as Provider, command: 'funding' });
         projection.provider_funding[provider as Provider] = funding === 'personal' ? 'contributed' : 'org';
-        projection.funding = projection.provider_funding.openai === projection.provider_funding.anthropic ? projection.provider_funding.openai : 'mixed';
+        projection.funding = Object.values(projection.provider_funding).every((value) => value === projection.provider_funding?.openai) ? projection.provider_funding.openai : 'mixed';
         if (funding === 'personal') {
             const old = projection.slots[provider as Provider];
             projection.slots[provider as Provider] = { sponsor_id: String(MOCK_ACTOR_ID), login: ME, status: 'active', epoch: (old?.epoch ?? 0) + 1 };
         }
         return `Selected ${funding === 'personal' ? 'your personal' : 'organization'} credentials for future ${provider} calls.`;
     }
-    if (!['openai', 'anthropic'].includes(arg)) return 'Usage: /concurro sponsor openai | anthropic';
+    if (!['openai', 'anthropic', 'google'].includes(arg)) return 'Usage: /concurro sponsor openai | anthropic | google';
     const provider = arg as Provider;
-    item.sponsorships ??= { funding: 'org', provider_funding: { openai: 'org', anthropic: 'org' }, status: 'confirmed', slots: {} };
+    item.sponsorships ??= { funding: 'org', provider_funding: { openai: 'org', anthropic: 'org', google: 'org' }, status: 'confirmed', slots: {} };
     item.sponsorships.facts ??= [];
     item.sponsorships.facts.push({ actor_id: String(MOCK_ACTOR_ID), provider, command });
     const old = item.sponsorships.slots[provider];

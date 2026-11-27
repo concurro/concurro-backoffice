@@ -2,13 +2,13 @@ import type { CredentialEntry, CredentialListing, IssueIntent, RelayOverview } f
 
 /** Vault route of a subscription entry, which relay approvals and usage records name. */
 export const entryRoute = (entry: CredentialEntry) =>
-	entry.type === 'claude_subscription' ? 'claude-subscription' : entry.type === 'chatgpt_subscription' ? 'chatgpt-subscription' : null;
+	entry.type === 'claude_subscription' ? 'claude-subscription' : entry.type === 'chatgpt_subscription' ? 'chatgpt-subscription' : entry.type === 'antigravity_subscription' ? 'antigravity-subscription' : null;
 
 /** Relay routes in display order. */
-export const ROUTES = ['claude-subscription', 'chatgpt-subscription'];
+export const ROUTES = ['claude-subscription', 'chatgpt-subscription', 'antigravity-subscription'];
 
 /** Short provider name of a relay route. */
-export const routeName = (route: string) => ({ 'claude-subscription': 'Claude', 'chatgpt-subscription': 'ChatGPT' })[route] ?? route;
+export const routeName = (route: string) => ({ 'claude-subscription': 'Claude', 'chatgpt-subscription': 'ChatGPT', 'antigravity-subscription': 'Antigravity' })[route] ?? route;
 
 /** Route names in display order, such as "Claude and ChatGPT". */
 export const routeList = (routes: string[]) =>
@@ -18,7 +18,7 @@ export const routeList = (routes: string[]) =>
 export interface RelayDevice {
 	relay: string;
 	name: string;
-	/** Claude first, then ChatGPT. */
+	/** Claude, ChatGPT, then Antigravity. */
 	entries: CredentialEntry[];
 }
 

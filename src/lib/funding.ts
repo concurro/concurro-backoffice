@@ -1,8 +1,8 @@
 import { admits, recoveryQueued } from '#lib/credentials.ts';
 import type { CredentialListing, CredentialRequirement, Provider, Sponsorship } from '#lib/types.ts';
 
-export const PROVIDERS: Provider[] = ['openai', 'anthropic'];
-export const providerName = (provider: Provider) => (provider === 'openai' ? 'OpenAI' : 'Anthropic');
+export const PROVIDERS: Provider[] = ['openai', 'anthropic', 'google'];
+export const providerName = (provider: Provider) => ({ openai: 'OpenAI', anthropic: 'Anthropic', google: 'Google' })[provider];
 
 /** Who pays for a provider's future calls; `none` is personal funding without a sponsor, so calls pause. */
 export type Payer = 'me' | 'org' | 'other' | 'none';
