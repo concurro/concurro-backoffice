@@ -1,13 +1,13 @@
 # The backoffice web app: the static build behind Caddy, run unprivileged. The edge strips the
 # `/concurro` base path and sends everything except `/api` and `/auth` here.
-FROM node:24-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS build
+FROM node:26.13.1-trixie-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 RUN npm test && npm run check && npm run build
 
-FROM caddy:2.11.6@sha256:3422ce6de165df66534f9b9ba50efaf457114ec961763cc52f5dbdaac2972d73
+FROM caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
 # Port 8080 needs no bind capability, and a file capability stops the binary starting under
 # `no-new-privileges`.
 RUN setcap -r /usr/bin/caddy

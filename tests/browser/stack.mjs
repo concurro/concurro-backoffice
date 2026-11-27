@@ -30,7 +30,7 @@ export class BrowserStack {
     this.dir = await mkdtemp(join(tmpdir(), 'concurro-browser-'));
     this.container = `concurro-browser-${process.pid}`;
     execFileSync('docker', ['run', '--rm', '-d', '--name', this.container,
-      '-e', 'POSTGRES_PASSWORD=browser-fixture', '-p', '127.0.0.1::5432', 'postgres:18.7']);
+      '-e', 'POSTGRES_PASSWORD=browser-fixture', '-p', '127.0.0.1::5432', 'postgres:19.0']);
     const port = execFileSync('docker', ['port', this.container, '5432/tcp'], { encoding: 'utf8' }).trim().split(':').at(-1);
     this.pgUrl = `postgres://postgres:browser-fixture@127.0.0.1:${port}/postgres?sslmode=disable`;
     for (let attempt = 0; attempt < 60; attempt++) {
